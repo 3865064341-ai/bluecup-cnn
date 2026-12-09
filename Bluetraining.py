@@ -413,6 +413,16 @@ epochs     = 3
 history = {'train_loss': [], 'train_acc': [], 'val_loss': [], 'val_acc': []}
 best_acc, best_state = 0.0, None
 
+# ---------- 早停配置 ----------
+# 判据用 val_loss（验证集损失）：它比准确率灵敏，过拟合刚开始时 loss 就先回升了。
+# 容差 0.5%：val_loss 本身每轮会自然波动 ±1~3%，小幅下降是噪声不是进步，
+#            所以要求必须比历史最低再低 0.5% 以上，才重置「没进步」计数器。
+ES_PATIENCE  = 6        # 连续 6 轮没有实质进步就停止
+ES_MIN_DELTA = 0.005    # 容差 0.5%
+best_loss    = float('inf')   # 历史最低 val_loss
+no_improve   = 0              # 已经连续多少轮没进步
+stopped_epoch = None          # 实际跑到了第几轮
+
 for epoch in range(epochs):
     print(f"开始第{epoch+1}轮")
     perm = rng.permutation(len(X_train))
@@ -517,7 +527,31 @@ for epoch in range(epochs):
           f"train_loss={train_loss:.4f}  train_acc={train_acc:.4f}  "
           f"val_loss={val_loss:.4f}  val_acc={val_acc:.4f}")
 
-print(f"\n最佳 val_acc = {best_acc:.4f}")
+    # ---------- 早停判定 ----------
+    # 只有当 val_loss 低于「历史最低 × (1 - 容差)」时，才算真的进步
+    if val_loss < best_loss * (1 - ES_MIN_DELTA):
+        best_loss  = val_loss
+        no_improve = 0
+        mark = "← 新低"
+    else:
+        no_improve += 1
+        mark = f"← 无进步 {no_improve}/{ES_PATIENCE}"
+
+    print(f"          [早停] 历史最低 val_loss={best_loss:.4f}  "
+          f"门槛={best_loss * (1 - ES_MIN_DELTA):.4f}  {mark}")
+
+    if no_improve >= ES_PATIENCE:
+        stopped_epoch = epoch + 1
+        print(f"\n>>> 早停触发：连续 {ES_PATIENCE} 轮 val_loss 没有实质性下降"
+              f"（容差 {ES_MIN_DELTA*100:.1f}%），停止训练于第 {stopped_epoch} 轮")
+        break
+
+if stopped_epoch is None:
+    stopped_epoch = epochs
+
+print(f"\n实际训练 {stopped_epoch} 轮（原计划 {epochs} 轮，"
+      f"{'提前停止，省下 ' + str(epochs - stopped_epoch) + ' 轮' if stopped_epoch < epochs else '跑满全程'}）")
+print(f"最佳 val_acc = {best_acc:.4f}")
 
 # ==================== 恢复最好的权重 ====================
 conv1_w = best_state['conv1_w'];  conv1_b = best_state['conv1_b']
@@ -539,17 +573,22 @@ np.savez(r"D:\Pythoncode\butterfly_model.npz",
 print("模型已保存为 butterfly_model.npz")
 
 # ==================== 绘制曲线图 ====================
+# ⚠️ 早停后实际轮数可能少于 epochs，横坐标必须用实际跑过的轮数
+n_done = len(history['train_loss'])
+xs = range(1, n_done + 1)
 plt.figure(figsize=(12, 4))
 
 plt.subplot(1, 2, 1)
-plt.plot(range(1, epochs + 1), history['train_loss'], marker='o', label='train')
-plt.plot(range(1, epochs + 1), history['val_loss'],   marker='s', label='val')
+plt.plot(xs, history['train_loss'], marker='o', label='train')
+plt.plot(xs, history['val_loss'],   marker='s', label='val')
+plt.axvline(x=stopped_epoch, color='gray', linestyle='--', linewidth=1)
 plt.xlabel('epoch'); plt.ylabel('loss'); plt.title('Loss')
 plt.legend()
 
 plt.subplot(1, 2, 2)
-plt.plot(range(1, epochs + 1), history['train_acc'], marker='o', label='train')
-plt.plot(range(1, epochs + 1), history['val_acc'],   marker='s', label='val')
+plt.plot(xs, history['train_acc'], marker='o', label='train')
+plt.plot(xs, history['val_acc'],   marker='s', label='val')
+plt.axvline(x=stopped_epoch, color='gray', linestyle='--', linewidth=1)
 plt.xlabel('epoch'); plt.ylabel('accuracy'); plt.title('Accuracy')
 plt.legend()
 
