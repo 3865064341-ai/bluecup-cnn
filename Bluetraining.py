@@ -122,11 +122,53 @@ def softmax(Z):
     return expZ / np.sum(expZ, axis=1, keepdims=True)
 
 
+# ==================== 批归一化（BatchNorm）====================
+# 关键点：训练时用「当前这一批」的均值和方差，同时把统计量混进一份滑动平均；
+#         推理时必须改用累积的滑动平均，否则训练/推理的结果对不上（而且不报错）。
+#         这个开关由训练循环设 True、evaluate()/predict() 设 False。
+TRAINING    = True     # True = 训练模式；False = 推理模式
+BN_MOMENTUM = 0.1      # 滑动平均的更新速度（新值占 10%）
+BN_EPS      = 1e-5     # 防止除以 0
+
+
+def bn_forward(x, gamma, beta, run_mean, run_var, training=None):
+    """x: (B, C)，按「列（通道）」归一化。gamma/beta 是可学习的缩放和平移。"""
+    if training is None:
+        training = TRAINING
+    if training:
+        mu   = x.mean(axis=0, keepdims=True)          # (1,C) 这一批的均值
+        var  = x.var(axis=0, keepdims=True)           # (1,C) 这一批的方差
+        std  = np.sqrt(var + BN_EPS)
+        xhat = (x - mu) / std                         # 标准化
+        # 顺手把这一批的统计量混进滑动平均（推理时要用这一份）
+        run_mean[...] = (1 - BN_MOMENTUM) * run_mean + BN_MOMENTUM * mu
+        run_var[...]  = (1 - BN_MOMENTUM) * run_var  + BN_MOMENTUM * var
+        cache = (xhat, std, gamma)
+    else:
+        xhat = (x - run_mean) / np.sqrt(run_var + BN_EPS)   # 用累积的统计量
+        cache = None
+    return gamma * xhat + beta, cache
+
+
+def bn_backward(dout, cache):
+    """返回 dx, dgamma, dbeta。dx 的公式是 BN 论文里的标准形式。"""
+    xhat, std, gamma = cache
+    B = dout.shape[0]
+    dgamma = np.sum(dout * xhat, axis=0, keepdims=True)
+    dbeta  = np.sum(dout, axis=0, keepdims=True)
+    dxhat  = dout * gamma
+    dx = (1.0 / B) / std * (B * dxhat
+                            - dxhat.sum(axis=0, keepdims=True)
+                            - xhat * (dxhat * xhat).sum(axis=0, keepdims=True))
+    return dx, dgamma, dbeta
+
+
 def forward_pass(X, params):
     cache = {'A0': X}
     Z1 = X @ params['W1'] + params['b1']
-    A1 = relu(Z1)
-    cache['Z1'], cache['A1'] = Z1, A1
+    N1, cn1 = bn_forward(Z1, params['g1'], params['be1'], params['rm1'], params['rv1'])
+    A1 = relu(N1)                                     # ← 先 BN 归一化，再 ReLU
+    cache['Z1'], cache['N1'], cache['A1'], cache['cn1'] = Z1, N1, A1, cn1
     Z2 = A1 @ params['W2'] + params['b2']
     A2 = softmax(Z2)
     cache['Z2'], cache['A2'] = Z2, A2
@@ -140,7 +182,8 @@ def backward_pass(X, y_onehot, params, cache):
     grads['W2'] = cache['A1'].T @ dZ2
     grads['b2'] = np.sum(dZ2, axis=0, keepdims=True)
     dA1 = dZ2 @ params['W2'].T
-    dZ1 = dA1 * relu_derivative(cache['Z1'])
+    dN1 = dA1 * relu_derivative(cache['N1'])          # ReLU 的导数要看 BN 之后的值
+    dZ1, grads['g1'], grads['be1'] = bn_backward(dN1, cache['cn1'])
     grads['W1'] = cache['A0'].T @ dZ1
     grads['b1'] = np.sum(dZ1, axis=0, keepdims=True)
     dA0 = dZ1 @ params['W1'].T
@@ -165,6 +208,9 @@ def adam(name, g):
 
 # ==================== 验证 ====================
 def evaluate(bs=128):
+    global TRAINING
+    was_training = TRAINING
+    TRAINING = False              # ← 推理模式：BN 改用滑动平均的统计量
     total_loss, ok = 0.0, 0
     for s in range(0, len(X_val), bs):
         x  = X_val[s:s+bs]
@@ -183,6 +229,7 @@ def evaluate(bs=128):
         total_loss += cross_entropy_error(prob, one_hot(y_, len(classes))) * len(y_)
         ok += (prob.argmax(axis=1) == y_).sum()
 
+    TRAINING = was_training       # 恢复训练模式，否则后面的训练会用错统计量
     return ok / len(X_val), total_loss / len(X_val)
 
 
@@ -203,8 +250,12 @@ def global_avg_pool_backward(dout, x_shape):
 # ==================== 预测函数 ====================
 def predict(img):
     """img 是用户上传的 PIL 图片"""
+    global TRAINING
     if img is None:
         return {}
+
+    was_training = TRAINING
+    TRAINING = False              # ← 推理模式：BN 必须用滑动平均的统计量
 
     # ① 预处理 —— 必须和训练时一模一样
     img = img.convert("RGB").resize((64, 64))
@@ -225,6 +276,7 @@ def predict(img):
     # ③ 取前 3 名
     prob = prob[0]
     top3 = np.argsort(prob)[::-1][:3]
+    TRAINING = was_training       # 恢复原模式
     return {classes[i]: float(prob[i]) for i in top3}
 
 
@@ -275,6 +327,15 @@ for i in range(len(layer_sizes) - 1):
     params[f'W{i+1}'] = he_init((layer_sizes[i], layer_sizes[i+1]))
     params[f'b{i+1}'] = np.zeros((1, layer_sizes[i+1]), dtype=np.float32)
 
+# ---- 批归一化参数（只加在隐藏层 W1 之后）----
+# g1 = gamma（缩放，初始 1）、be1 = beta（平移，初始 0），这两个是要训练的
+# rm1 / rv1 = 滑动平均的均值/方差，不参与训练，但推理时必须用，所以要一起存进 npz
+HID = layer_sizes[1]                               # 128
+params['g1']  = np.ones((1, HID),  dtype=np.float32)
+params['be1'] = np.zeros((1, HID), dtype=np.float32)
+params['rm1'] = np.zeros((1, HID), dtype=np.float32)
+params['rv1'] = np.ones((1, HID),  dtype=np.float32)
+
 print("conv1_w std:", conv1_w.std())        # 期望 ≈ 0.27
 print("conv2_w std:", conv2_w.std())        # 期望 ≈ 0.083
 print("conv3_w std:", conv3_w.std())        # 期望 ≈ 0.059
@@ -292,7 +353,8 @@ for name_, arr in [('conv1_w', conv1_w), ('conv1_b', conv1_b),
                    ('conv2_w', conv2_w), ('conv2_b', conv2_b),
                    ('conv3_w', conv3_w), ('conv3_b', conv3_b),
                    ('W1', params['W1']), ('b1', params['b1']),
-                   ('W2', params['W2']), ('b2', params['b2'])]:
+                   ('W2', params['W2']), ('b2', params['b2']),
+                   ('g1', params['g1']), ('be1', params['be1'])]:
     opt[name_] = {'m': np.zeros_like(arr), 'v': np.zeros_like(arr)}
 
 step = 0
@@ -371,6 +433,7 @@ for epoch in range(epochs):
         conv3_w      -= adam('conv3_w', dw3);      conv3_b      -= adam('conv3_b', db3)
         params['W1'] -= adam('W1', grads['W1']);   params['b1'] -= adam('b1', grads['b1'])
         params['W2'] -= adam('W2', grads['W2']);   params['b2'] -= adam('b2', grads['b2'])
+        params['g1'] -= adam('g1', grads['g1']);   params['be1'] -= adam('be1', grads['be1'])
 
         # ---------- 统计 ----------
         total_loss += loss * B
@@ -418,7 +481,10 @@ np.savez(r"D:\Pythoncode\butterfly_model.npz",
          conv2_w=best_state['conv2_w'], conv2_b=best_state['conv2_b'],
          conv3_w=best_state['conv3_w'], conv3_b=best_state['conv3_b'],
          W1=best_state['params']['W1'], b1=best_state['params']['b1'],
-         W2=best_state['params']['W2'], b2=best_state['params']['b2'])
+         W2=best_state['params']['W2'], b2=best_state['params']['b2'],
+         # 批归一化的参数和滑动统计量必须一起存，否则推理时无法复现训练行为
+         g1=best_state['params']['g1'],  be1=best_state['params']['be1'],
+         rm1=best_state['params']['rm1'], rv1=best_state['params']['rv1'])
 
 print("模型已保存为 butterfly_model.npz")
 
