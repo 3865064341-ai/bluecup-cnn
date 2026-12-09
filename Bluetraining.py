@@ -163,6 +163,53 @@ def bn_backward(dout, cache):
     return dx, dgamma, dbeta
 
 
+# ==================== 在线数据增强（只在训练时用）====================
+# 为什么要加：第 25 轮 train_acc=85.9% 而 val_acc=69.4%，差 16.5% —— 典型的过拟合。
+#             增强让每轮看到的图都不一样，逼模型学规律而不是记图。
+# 为什么在线做：离线做要复制好几份数据，内存扛不住；在线做每批现算，零额外内存。
+# ⚠️ 只能用在训练集，验证集和测试集绝对不能增强。
+AUG_BRIGHT   = 0.20     # 亮度抖动：每张图乘一个 0.8~1.2 的随机系数
+AUG_CONTRAST = 0.20     # 对比度抖动：像素值相对自身的均值拉开或压近 ±20%
+AUG_CROP     = 0.125    # 随机裁剪：每边裁掉 12.5%（8 个像素），再最近邻放大回 64×64
+
+
+def augment_batch(xb):
+    """对一批图片做随机增强。xb: (B,64,64,3) float32，值域 [0,1]"""
+    B, H, W, C = xb.shape
+    out = xb.copy()
+
+    # ① 亮度抖动：整张图变亮或变暗。野外蝴蝶照片光照差异很大，这是最主要的干扰源
+    k = np.random.uniform(1 - AUG_BRIGHT, 1 + AUG_BRIGHT, (B, 1, 1, 1)).astype(np.float32)
+    out *= k
+
+    # ② 对比度抖动：以每张图自己的均值为中心，把明暗差距拉大或压小
+    c  = np.random.uniform(1 - AUG_CONTRAST, 1 + AUG_CONTRAST, (B, 1, 1, 1)).astype(np.float32)
+    mu = out.mean(axis=(1, 2, 3), keepdims=True)
+    out = (out - mu) * c + mu
+
+    # ③ 随机裁剪：每张图随机裁一块 56×56，再用双线性插值放大回 64×64
+    #    作用相当于「拍摄距离和取景位置随机变化」
+    #    ⚠️ 插值的索引和权重对所有图都一样，先算好放循环外面，别在循环里重复算
+    s  = int(H * (1 - AUG_CROP))
+    ys = np.clip((np.arange(H) + 0.5) * s / H - 0.5, 0, s - 1)
+    xs = np.clip((np.arange(W) + 0.5) * s / W - 0.5, 0, s - 1)
+    y0 = np.floor(ys).astype(np.int32); y1 = np.minimum(y0 + 1, s - 1)
+    x0 = np.floor(xs).astype(np.int32); x1 = np.minimum(x0 + 1, s - 1)
+    wy = (ys - y0)[:, None, None].astype(np.float32)      # (H,1,1)
+    wx = (xs - x0)[None, :, None].astype(np.float32)      # (1,W,1)
+
+    for i in range(B):
+        h0 = np.random.randint(0, H - s + 1)
+        w0 = np.random.randint(0, W - s + 1)
+        crop = out[i, h0:h0 + s, w0:w0 + s, :]           # (s,s,C)
+        top = crop[y0][:, x0] * (1 - wx) + crop[y0][:, x1] * wx
+        bot = crop[y1][:, x0] * (1 - wx) + crop[y1][:, x1] * wx
+        out[i] = top * (1 - wy) + bot * wy
+
+    np.clip(out, 0.0, 1.0, out=out)     # 亮度/对比度可能把值推出 [0,1]，裁回来
+    return out
+
+
 def forward_pass(X, params):
     cache = {'A0': X}
     Z1 = X @ params['W1'] + params['b1']
@@ -376,6 +423,9 @@ for epoch in range(epochs):
         xb   = X_train[bidx]
         yb   = y_train[bidx]
         B    = len(yb)
+
+        # ---------- 在线数据增强（只对训练批次做）----------
+        xb = augment_batch(xb)
 
         # ---------- 前向：conv → relu → pool，三层 ----------
         o1,  c1  = conv_forward(xb, conv1_w, conv1_b, 1, 1)   # (B,64,64,32)
