@@ -668,7 +668,19 @@ def launch_demo():
 # ==============================================================
 #  入口
 # ==============================================================
+def apply_argv_model():
+    """支持 --model 指定模型文件，避免每次都改 MODEL_PATH
+    用法: python extra_test.py --robust --model D:\\Pythoncode\\butterfly_modelbeifen.npz"""
+    global MODEL_PATH
+    if "--model" in sys.argv:
+        i = sys.argv.index("--model")
+        if i + 1 < len(sys.argv):
+            MODEL_PATH = sys.argv[i + 1]
+            print(f"※ 使用命令行指定的模型: {MODEL_PATH}")
+
+
 if __name__ == "__main__":
+    apply_argv_model()
     if "--demo" in sys.argv:
         launch_demo()
     elif "--robust" in sys.argv:
@@ -684,6 +696,8 @@ if __name__ == "__main__":
         print("  python extra_test.py --robust   鲁棒性测试（进阶第 2 条，用验证集）")
         print("  python extra_test.py --all      评测 + 鲁棒性 一起跑")
         print("  python extra_test.py --demo     启动 gradio 演示界面（第 6 条）")
+        print()
+        print("  通用选项：--model <路径>   指定模型文件（默认用 MODEL_PATH）")
         print()
         print("PIL / OpenCV 读图对比是独立脚本：")
         print("  python pil_vs_cv2.py            进阶第 5 条")
