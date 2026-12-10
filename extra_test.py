@@ -60,21 +60,39 @@ def relu(Z):                                    # ← 新增
     return np.maximum(0, Z)
 
 
+BN_EPS = 1e-5        # 必须和训练脚本里的 BN_EPS 一致
+
+
+def bn_apply(z, W):
+    """推理模式的 BatchNorm：用训练中累积的滑动平均，不用当前批的统计量。
+    ⚠️ 老模型没有 BN 参数（g1/be1/rm1/rv1），此时直接返回 z，保持向后兼容。"""
+    if 'g1' not in W:
+        return z
+    return (z - W['rm1']) / np.sqrt(W['rv1'] + BN_EPS) * W['g1'] + W['be1']
+
+
+def conv_features(x, W):
+    """只跑到第三层池化为止，返回三层的特征图（给鲁棒性分析用）"""
+    o1 = conv_forward(x,  W['conv1_w'], W['conv1_b'], 1, 1)
+    p1 = maxpool_forward(relu(o1), 2, 2)
+    o2 = conv_forward(p1, W['conv2_w'], W['conv2_b'], 1, 1)
+    p2 = maxpool_forward(relu(o2), 2, 2)
+    o3 = conv_forward(p2, W['conv3_w'], W['conv3_b'], 1, 1)
+    p3 = maxpool_forward(relu(o3), 2, 2)
+    return p1, p2, p3
+
+
 def forward_all(x, W):
     """
     x: (B, 64, 64, 3) -> (B, K) 概率
     形状链：64 →64→ 32 →32→ 16 →16→ 8，GAP 后 flat 维度 = 128
     """
-    o1 = conv_forward(x,  W['conv1_w'], W['conv1_b'], 1, 1)   # (B,64,64, 32)
-    p1 = maxpool_forward(relu(o1), 2, 2)                      # ← 加 relu
-    o2 = conv_forward(p1, W['conv2_w'], W['conv2_b'], 1, 1)   # (B,32,32, 64)
-    p2 = maxpool_forward(relu(o2), 2, 2)                      # ← 加 relu
-    o3 = conv_forward(p2, W['conv3_w'], W['conv3_b'], 1, 1)   # (B,16,16,128)
-    p3 = maxpool_forward(relu(o3), 2, 2)                      # ← 加 relu
+    _, _, p3 = conv_features(x, W)
 
     gap = p3.mean(axis=(1, 2))                                # ← GAP 代替 reshape
 
     z1 = gap @ W['W1'] + W['b1']
+    z1 = bn_apply(z1, W)                                      # ← 新增：BatchNorm
     a1 = relu(z1)                                             # ← 统一用 relu
     z2 = a1 @ W['W2'] + W['b2']
 
@@ -342,6 +360,269 @@ def main():
 
 
 # ==============================================================
+#  七、鲁棒性测试（进阶第 2 条）
+# ==============================================================
+# ⚠️ 为什么用验证集而不是 test：
+#   规则第 4 条「test 只允许推理一次」。这里要对 11 种扰动各推理一遍，
+#   如果都用 test，就等于对 test 推理了 11 次，违反规则。
+#   验证集本来就是用来调参和分析的，用在这里完全合规。
+
+def build_index():
+    """按和训练脚本完全相同的顺序列出所有训练图片（不解码，只列路径）
+    训练脚本里是 for fn in os.listdir(folder)，不排序 —— 这里必须保持一致，
+    否则验证集划分会和训练时对不上。"""
+    classes = load_classes()
+    paths, labels = [], []
+    for ci, name in enumerate(classes):
+        folder = os.path.join(TRAIN_ROOT, name)
+        for fn in os.listdir(folder):
+            paths.append(os.path.join(folder, fn))
+            labels.append(ci)
+    return classes, paths, np.array(labels, dtype=np.int64)
+
+
+def load_val_split():
+    """复现训练时的验证集：同一份路径列表 + 同一个 seed=42 + 同样的 20%"""
+    classes, paths, labels = build_index()
+    rng = np.random.RandomState(42)                 # 必须和训练脚本一致
+    idx = rng.permutation(len(paths))
+    n_val = int(len(paths) * 0.2)
+    val_idx = idx[:n_val]
+
+    print(f"  全部训练图片: {len(paths)} 张，验证集占 20% = {n_val} 张")
+    print(f"  正在解码验证集图片 …")
+    X = np.empty((n_val, IMG_SIZE, IMG_SIZE, 3), dtype=np.float32)
+    for k, i in enumerate(val_idx):
+        img = Image.open(paths[i]).convert("RGB").resize((IMG_SIZE, IMG_SIZE))
+        X[k] = np.asarray(img, dtype=np.float32) / 255.0
+        if (k + 1) % 500 == 0:
+            print(f"    {k + 1}/{n_val}")
+    y = labels[val_idx]
+    return X, y
+
+
+# ---------- 四种扰动（全部自己实现，不依赖 scipy）----------
+def pert_noise(x, sigma):
+    """高斯噪声：模拟传感器噪声 / 弱光拍摄"""
+    noise = np.random.randn(*x.shape).astype(np.float32) * sigma
+    return np.clip(x + noise, 0.0, 1.0)
+
+
+def pert_blur(x, k):
+    """均值模糊：把每个像素换成它 k×k 邻域的平均。
+    实现方式是 9 次平移相加再除 9 —— 不用任何现成的卷积函数。"""
+    r = k // 2
+    xp = np.pad(x, ((0, 0), (r, r), (r, r), (0, 0)), mode="edge")   # 边缘复制填充
+    acc = np.zeros_like(x)
+    for dy in range(k):
+        for dx in range(k):
+            acc += xp[:, dy:dy + x.shape[1], dx:dx + x.shape[2], :]
+    return acc / float(k * k)
+
+
+def pert_bright(x, factor):
+    """亮度缩放：模拟过曝 / 欠曝"""
+    return np.clip(x * factor, 0.0, 1.0)
+
+
+def pert_gray(x):
+    """转灰度：用 ITU-R BT.601 亮度公式，再复制成 3 通道（网络输入必须是 3 通道）"""
+    g = (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2])
+    return np.repeat(g[..., None], 3, axis=3).astype(np.float32)
+
+
+def predict_with_features(x, W):
+    """一次前向，同时返回概率和三层特征图（鲁棒性分析要对比特征）"""
+    p1, p2, p3 = conv_features(x, W)
+    gap = p3.mean(axis=(1, 2))
+    z1 = gap @ W['W1'] + W['b1']
+    z1 = bn_apply(z1, W)
+    a1 = relu(z1)
+    z2 = a1 @ W['W2'] + W['b2']
+    z2 = z2 - z2.max(axis=1, keepdims=True)
+    e = np.exp(z2)
+    prob = e / e.sum(axis=1, keepdims=True)
+    return prob, (p1, p2, p3)
+
+
+def _cos_and_rel(f_clean, f_pert):
+    """逐图计算：余弦相似度 + 相对 L2 变化率。两个数组形状 (B, ...)"""
+    a = f_clean.reshape(len(f_clean), -1)
+    b = f_pert.reshape(len(f_pert), -1)
+    na = np.linalg.norm(a, axis=1)
+    nb = np.linalg.norm(b, axis=1)
+    cos = (a * b).sum(axis=1) / (na * nb + 1e-12)
+    rel = np.linalg.norm(b - a, axis=1) / (na + 1e-12)
+    return cos, rel
+
+
+def run_robustness():
+    """进阶第 2 条：对验证集加噪/模糊/改亮度/转灰度，记录准确率变化，
+    并用逐层特征变化说明「哪一层对哪种扰动最敏感」"""
+    t0 = time.time()
+    W, classes = load_model()
+
+    print("=" * 82)
+    print("鲁棒性测试（进阶第 2 条）  ——  数据集：验证集（不占用 test）")
+    print("=" * 82)
+    X_val, y_val = load_val_split()
+    N = len(y_val)
+    print(f"  验证集: {N} 张\n")
+
+    # 干净数据先跑一遍，作为「特征基准」
+    print("  正在计算干净数据的基线特征 …")
+    clean_prob, clean_feats = [], [[], [], []]
+    for s in range(0, N, BATCH):
+        prob, feats = predict_with_features(X_val[s:s + BATCH], W)
+        clean_prob.append(prob)
+        for L in range(3):
+            clean_feats[L].append(feats[L].reshape(len(feats[L]), -1))
+    clean_prob = np.concatenate(clean_prob, axis=0)
+    clean_feats = [np.concatenate(f, axis=0) for f in clean_feats]
+    acc_clean = float((clean_prob.argmax(axis=1) == y_val).mean())
+
+    # 11 种情况：1 个基线 + 10 个扰动
+    cases = [
+        ("干净（基线）      ", lambda x: x),
+        ("噪声 σ=0.05       ", lambda x: pert_noise(x, 0.05)),
+        ("噪声 σ=0.10       ", lambda x: pert_noise(x, 0.10)),
+        ("噪声 σ=0.20       ", lambda x: pert_noise(x, 0.20)),
+        ("模糊 k=3          ", lambda x: pert_blur(x, 3)),
+        ("模糊 k=5          ", lambda x: pert_blur(x, 5)),
+        ("亮度 ×0.5（欠曝） ", lambda x: pert_bright(x, 0.5)),
+        ("亮度 ×0.7         ", lambda x: pert_bright(x, 0.7)),
+        ("亮度 ×1.3         ", lambda x: pert_bright(x, 1.3)),
+        ("亮度 ×1.5（过曝） ", lambda x: pert_bright(x, 1.5)),
+        ("转灰度            ", lambda x: pert_gray(x)),
+    ]
+
+    results = []
+    for name, fn in cases:
+        is_clean = name.startswith("干净")
+        prob_all, cos_acc, rel_acc = [], np.zeros(3), np.zeros(3)
+        for s in range(0, N, BATCH):
+            xb = fn(X_val[s:s + BATCH])
+            prob, feats = predict_with_features(xb, W)
+            prob_all.append(prob)
+            if is_clean:
+                cos_acc += len(xb)                  # 自己和自己比，余弦必然是 1
+                continue
+            for L in range(3):
+                f = feats[L].reshape(len(feats[L]), -1)
+                c = clean_feats[L][s:s + BATCH]
+                cos, rel = _cos_and_rel(c, f)
+                cos_acc[L] += cos.sum()
+                rel_acc[L] += rel.sum()
+        prob_all = np.concatenate(prob_all, axis=0)
+        acc = float((prob_all.argmax(axis=1) == y_val).mean())
+        results.append((name, acc, cos_acc / N, rel_acc / N))
+        print(f"  {name} 准确率 {acc:.4f}  ({acc - acc_clean:+.4f})")
+
+    # ---------- 表格 1：准确率 ----------
+    print("\n" + "=" * 82)
+    print("表 1  准确率变化")
+    print("=" * 82)
+    print(f"  {'扰动':<22}{'准确率':>9}{'相对基线':>12}{'相对下降':>12}")
+    print("  " + "-" * 76)
+    for name, acc, _, _ in results:
+        drop = (acc - acc_clean) / max(acc_clean, 1e-9) * 100
+        print(f"  {name:<22}{acc:>9.4f}{acc - acc_clean:>+12.4f}{drop:>+11.1f}%")
+
+    # ---------- 表格 2：逐层特征变化 ----------
+    print("\n" + "=" * 82)
+    print("表 2  各层特征图相对变化（余弦相似度，越接近 1 说明特征越稳）")
+    print("=" * 82)
+    print(f"  {'扰动':<22}{'conv1':>10}{'conv2':>10}{'conv3':>10}{'最敏感层':>12}")
+    print("  " + "-" * 76)
+    for name, _, cos, _ in results:
+        worst = int(np.argmin(cos)) + 1
+        tag = "" if name.startswith("干净") else f"conv{worst}"
+        print(f"  {name:<22}{cos[0]:>10.4f}{cos[1]:>10.4f}{cos[2]:>10.4f}{tag:>12}")
+
+    print("\n" + "=" * 82)
+    print("表 3  各层特征图相对 L2 变化率（越大说明特征被破坏得越厉害）")
+    print("=" * 82)
+    print(f"  {'扰动':<22}{'conv1':>10}{'conv2':>10}{'conv3':>10}")
+    print("  " + "-" * 76)
+    for name, _, _, rel in results:
+        print(f"  {name:<22}{rel[0]:>10.4f}{rel[1]:>10.4f}{rel[2]:>10.4f}")
+
+    # ---------- 自动分析 ----------
+    print("\n" + "=" * 82)
+    print("自动分析")
+    print("=" * 82)
+    per_layer = np.zeros(3)
+    for name, _, cos, _ in results:
+        if name.startswith("干净"):
+            continue
+        per_layer += (1.0 - cos)
+    per_layer /= (len(results) - 1)
+    order = np.argsort(-per_layer) + 1
+    print(f"  平均被打乱的程度（1 - 余弦）：conv1={per_layer[0]:.4f}  "
+          f"conv2={per_layer[1]:.4f}  conv3={per_layer[2]:.4f}")
+    print(f"  → 最敏感的是 conv{order[0]}，最稳的是 conv{order[2]}")
+
+    # 每种扰动各自打到哪层
+    print()
+    for name, acc, cos, rel in results:
+        if name.startswith("干净"):
+            continue
+        worst = int(np.argmax(rel)) + 1
+        print(f"  {name.strip():<18} 影响最大的是 conv{worst}（相对 L2 变化 {rel[worst-1]:.4f}）")
+
+    # ---------- 存 CSV ----------
+    os.makedirs(OUT_DIR, exist_ok=True)
+    csv_path = os.path.join(OUT_DIR, "robustness.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["扰动", "准确率", "相对基线变化", "cos_conv1", "cos_conv2", "cos_conv3",
+                    "relL2_conv1", "relL2_conv2", "relL2_conv3"])
+        for name, acc, cos, rel in results:
+            w.writerow([name.strip(), f"{acc:.4f}", f"{acc - acc_clean:+.4f}",
+                        f"{cos[0]:.4f}", f"{cos[1]:.4f}", f"{cos[2]:.4f}",
+                        f"{rel[0]:.4f}", f"{rel[1]:.4f}", f"{rel[2]:.4f}"])
+    print(f"\n结果已保存: {csv_path}")
+
+    # ---------- 画图 ----------
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        # 中文字体（Windows 自带雅黑/黑体，否则中文会变成方块）
+        plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+        plt.rcParams["axes.unicode_minus"] = False
+
+        fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+        names = [r[0].strip() for r in results]
+        accs = [r[1] for r in results]
+        axes[0].barh(range(len(names)), accs, color="#4C78A8")
+        axes[0].set_yticks(range(len(names)))
+        axes[0].set_yticklabels(names, fontsize=9)
+        axes[0].axvline(acc_clean, color="red", linestyle="--", linewidth=1)
+        axes[0].set_xlabel("准确率")
+        axes[0].set_title("各扰动下的准确率")
+
+        cos_mat = np.array([r[2] for r in results]).T
+        im = axes[1].imshow(cos_mat, cmap="RdYlGn", vmin=0, vmax=1, aspect="auto")
+        axes[1].set_yticks([0, 1, 2])
+        axes[1].set_yticklabels(["conv1", "conv2", "conv3"])
+        axes[1].set_xticks(range(len(names)))
+        axes[1].set_xticklabels(names, rotation=60, ha="right", fontsize=8)
+        axes[1].set_title("各层特征图余弦相似度")
+        plt.colorbar(im, ax=axes[1], fraction=0.046)
+
+        plt.tight_layout()
+        png = os.path.join(OUT_DIR, "robustness.png")
+        plt.savefig(png, dpi=140)
+        plt.close(fig)
+        print(f"结果图已保存: {png}")
+    except Exception as e:
+        print(f"（画图跳过：{e}）")
+
+    print(f"\n鲁棒性测试耗时: {time.time() - t0:.1f} 秒")
+
+
+# ==============================================================
 #  六、演示界面（第 6 条）
 # ==============================================================
 def demo_predict(img):
@@ -390,5 +671,21 @@ def launch_demo():
 if __name__ == "__main__":
     if "--demo" in sys.argv:
         launch_demo()
+    elif "--robust" in sys.argv:
+        run_robustness()
+    elif "--all" in sys.argv:
+        # 一次跑：正常评测 + 鲁棒性
+        main()
+        print("\n" + "#" * 82)
+        run_robustness()
     else:
+        print("用法：")
+        print("  python extra_test.py            评测 test 集（第 7 条，只跑一次）")
+        print("  python extra_test.py --robust   鲁棒性测试（进阶第 2 条，用验证集）")
+        print("  python extra_test.py --all      评测 + 鲁棒性 一起跑")
+        print("  python extra_test.py --demo     启动 gradio 演示界面（第 6 条）")
+        print()
+        print("PIL / OpenCV 读图对比是独立脚本：")
+        print("  python pil_vs_cv2.py            进阶第 5 条")
+        print()
         main()
