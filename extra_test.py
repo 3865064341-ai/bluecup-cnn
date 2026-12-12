@@ -22,6 +22,8 @@ _ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train")
 _ap.add_argument("--test-dir", default=r"D:\Pythoncode\butterfly\test")
 _ap.add_argument("--out-dir", default=r"D:\Pythoncode\eval_out")
 _ap.add_argument("--demo", action="store_true", help="启动 gradio 演示界面")
+_ap.add_argument("--tta", action="store_true",
+                 help="测试时增强：原图+水平翻转各算一次后取平均（推理时间翻倍）")
 _args, _ = _ap.parse_known_args()   # 宽容模式：被 robust_test 等脚本 import 时忽略多余参数
 
 IMG_SIZE   = _args.size
@@ -86,9 +88,23 @@ def conv_features(x, W):
     return p1, p2, p3
 
 
+def model_n_conv(W):
+    """模型用了几层卷积：新模型存了 n_conv，老模型没有就是 3 层"""
+    return int(W['n_conv']) if 'n_conv' in W else 3
+
+
+def conv_stack_output(x, W):
+    """卷积栈的最终输出（3 层返回 pool(relu(conv3))；4 层再走一层 conv4）"""
+    p1, p2, p3 = conv_features(x, W)
+    if model_n_conv(W) == 4:
+        o4 = conv_forward(p3, W['conv4_w'], W['conv4_b'], 1, 1)
+        return maxpool_forward(relu(o4), 2, 2)
+    return p3
+
+
 def forward_all(x, W):
-    _, _, p3 = conv_features(x, W)
-    gap = p3.mean(axis=(1, 2))
+    p_last = conv_stack_output(x, W)
+    gap = p_last.mean(axis=(1, 2))
     z1 = gap @ W['W1'] + W['b1']
     z1 = bn_apply(z1, W)
     a1 = relu(z1)
@@ -96,6 +112,21 @@ def forward_all(x, W):
     z2 = z2 - z2.max(axis=1, keepdims=True)
     e = np.exp(z2)
     return e / e.sum(axis=1, keepdims=True)
+
+
+def predict_probs(x, W, tta=False):
+    """预测概率。tta=True 时把「原图」和「水平翻转图」的概率取平均。
+
+    为什么有效：卷积对翻转后的输入会给出不同的（但都合理的）判断，
+    平均后能压低单次判断的偶然性。代价是推理时间翻倍。
+    """
+    p = forward_all(x, W)
+    if not tta:
+        return p
+    # 轴 2 是宽度方向。翻转后要保证内存连续，否则 im2col 的跨步视图会出错
+    x_flip = np.ascontiguousarray(x[:, :, ::-1, :])
+    p_flip = forward_all(x_flip, W)
+    return 0.5 * (p + p_flip)
 
 
 def load_classes():
@@ -213,7 +244,7 @@ def main():
 
     probs = []
     for s in range(0, n, BATCH):
-        probs.append(forward_all(read_batch(paths[s:s + BATCH]), W))
+        probs.append(predict_probs(read_batch(paths[s:s + BATCH]), W, _args.tta))
     prob = np.concatenate(probs, axis=0)
     y_pred = prob.argmax(axis=1)
 
@@ -259,7 +290,7 @@ def demo_predict(img):
     W, classes = load_model()
     img = img.convert("RGB").resize((IMG_SIZE, IMG_SIZE))
     x = np.asarray(img, dtype=np.float32) / 255.0
-    prob = forward_all(x[None, ...], W)[0]
+    prob = predict_probs(x[None, ...], W, _args.tta)[0]
     top3 = np.argsort(prob)[::-1][:3]
     return {classes[i]: float(prob[i]) for i in top3}
 
@@ -284,6 +315,7 @@ def launch_demo():
 if __name__ == "__main__":
     print(f"输入分辨率: {IMG_SIZE}x{IMG_SIZE}")
     print(f"模型文件  : {MODEL_PATH}")
+    print(f"测试时增强: {'开' if _args.tta else '关'}")
     if _args.demo:
         launch_demo()
     else:

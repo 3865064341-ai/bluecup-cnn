@@ -1,0 +1,204 @@
+已备份 25 轮模型 -> butterfly_model_s128_best25.npz
+=========== conv4 @128x128, 60 轮 ===========
+Sat Dec 12 15:22:48 CST 2026
+GPU 加速已启用（模式: full）
+全部数据: (12594, 128, 128, 3)
+训练集: 20152   验证集: 2518
+conv1_w std: 0.27311596
+conv2_w std: 0.08341912
+conv3_w std: 0.05883051
+W1      std: 0.12531224
+FC_IN       : 128
+总参数量    : 270,244
+  训练器就绪：12 个参数张量，共 270,244 个数
+  显存池: {'pooled_bytes': 1079952, 'pooled_blocks': 10}
+配置: lr=0.001  增强=关  早停耐心=999
+开始第1轮
+  [自检] prob 行和 1.000000  loss=4.8611
+epoch  1/60  train_loss=3.9076  train_acc=0.0974  val_loss=3.1078  val_acc=0.2244  耗时=5.7s
+          [早停] 历史最低 val_loss=3.1078  门槛=3.0923  ← 新低
+开始第2轮
+epoch  2/60  train_loss=2.4963  train_acc=0.3553  val_loss=2.1938  val_acc=0.4416  耗时=11.7s
+          [早停] 历史最低 val_loss=2.1938  门槛=2.1828  ← 新低
+开始第3轮
+epoch  3/60  train_loss=1.8101  train_acc=0.5141  val_loss=1.7767  val_acc=0.5286  耗时=12.2s
+          [早停] 历史最低 val_loss=1.7767  门槛=1.7678  ← 新低
+开始第4轮
+epoch  4/60  train_loss=1.4036  train_acc=0.6136  val_loss=1.4619  val_acc=0.6156  耗时=11.9s
+          [早停] 历史最低 val_loss=1.4619  门槛=1.4545  ← 新低
+开始第5轮
+epoch  5/60  train_loss=1.1737  train_acc=0.6741  val_loss=1.2841  val_acc=0.6529  耗时=11.8s
+          [早停] 历史最低 val_loss=1.2841  门槛=1.2776  ← 新低
+开始第6轮
+epoch  6/60  train_loss=0.9853  train_acc=0.7204  val_loss=1.2143  val_acc=0.6620  耗时=12.2s
+          [早停] 历史最低 val_loss=1.2143  门槛=1.2082  ← 新低
+开始第7轮
+epoch  7/60  train_loss=0.8435  train_acc=0.7560  val_loss=1.1684  val_acc=0.6914  耗时=12.1s
+          [早停] 历史最低 val_loss=1.1684  门槛=1.1626  ← 新低
+开始第8轮
+epoch  8/60  train_loss=0.7419  train_acc=0.7869  val_loss=1.1316  val_acc=0.7057  耗时=12.1s
+          [早停] 历史最低 val_loss=1.1316  门槛=1.1259  ← 新低
+开始第9轮
+epoch  9/60  train_loss=0.6337  train_acc=0.8110  val_loss=1.0476  val_acc=0.7307  耗时=12.0s
+          [早停] 历史最低 val_loss=1.0476  门槛=1.0423  ← 新低
+开始第10轮
+epoch 10/60  train_loss=0.5684  train_acc=0.8292  val_loss=1.0489  val_acc=0.7288  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0476  门槛=1.0423  ← 无进步 1/999
+开始第11轮
+epoch 11/60  train_loss=0.5102  train_acc=0.8453  val_loss=1.0160  val_acc=0.7534  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0160  门槛=1.0110  ← 新低
+开始第12轮
+epoch 12/60  train_loss=0.4406  train_acc=0.8653  val_loss=1.1422  val_acc=0.7268  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0160  门槛=1.0110  ← 无进步 1/999
+开始第13轮
+epoch 13/60  train_loss=0.4079  train_acc=0.8725  val_loss=1.0031  val_acc=0.7550  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 新低
+开始第14轮
+epoch 14/60  train_loss=0.3438  train_acc=0.8929  val_loss=1.0099  val_acc=0.7534  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 1/999
+开始第15轮
+epoch 15/60  train_loss=0.3206  train_acc=0.8998  val_loss=1.0618  val_acc=0.7482  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 2/999
+开始第16轮
+epoch 16/60  train_loss=0.2842  train_acc=0.9119  val_loss=1.0128  val_acc=0.7744  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 3/999
+开始第17轮
+epoch 17/60  train_loss=0.2472  train_acc=0.9187  val_loss=1.1180  val_acc=0.7486  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 4/999
+开始第18轮
+epoch 18/60  train_loss=0.2305  train_acc=0.9243  val_loss=1.0762  val_acc=0.7645  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 5/999
+开始第19轮
+epoch 19/60  train_loss=0.2012  train_acc=0.9363  val_loss=1.1757  val_acc=0.7522  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 6/999
+开始第20轮
+epoch 20/60  train_loss=0.1735  train_acc=0.9424  val_loss=1.2259  val_acc=0.7609  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 7/999
+开始第21轮
+epoch 21/60  train_loss=0.1845  train_acc=0.9398  val_loss=1.1484  val_acc=0.7697  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 8/999
+开始第22轮
+epoch 22/60  train_loss=0.1397  train_acc=0.9542  val_loss=1.1320  val_acc=0.7752  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 9/999
+开始第23轮
+epoch 23/60  train_loss=0.1434  train_acc=0.9517  val_loss=1.2599  val_acc=0.7597  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 10/999
+开始第24轮
+epoch 24/60  train_loss=0.1285  train_acc=0.9568  val_loss=1.2241  val_acc=0.7534  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 11/999
+开始第25轮
+epoch 25/60  train_loss=0.1457  train_acc=0.9512  val_loss=1.1335  val_acc=0.7744  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 12/999
+开始第26轮
+epoch 26/60  train_loss=0.0968  train_acc=0.9692  val_loss=1.2075  val_acc=0.7629  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 13/999
+开始第27轮
+epoch 27/60  train_loss=0.1080  train_acc=0.9649  val_loss=1.1616  val_acc=0.7820  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 14/999
+开始第28轮
+epoch 28/60  train_loss=0.1014  train_acc=0.9665  val_loss=1.2837  val_acc=0.7621  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 15/999
+开始第29轮
+epoch 29/60  train_loss=0.0989  train_acc=0.9690  val_loss=1.2279  val_acc=0.7875  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 16/999
+开始第30轮
+epoch 30/60  train_loss=0.0918  train_acc=0.9693  val_loss=1.2487  val_acc=0.7871  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 17/999
+开始第31轮
+epoch 31/60  train_loss=0.0930  train_acc=0.9704  val_loss=1.2038  val_acc=0.7832  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 18/999
+开始第32轮
+epoch 32/60  train_loss=0.0875  train_acc=0.9705  val_loss=1.2518  val_acc=0.7883  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 19/999
+开始第33轮
+epoch 33/60  train_loss=0.0543  train_acc=0.9824  val_loss=1.2436  val_acc=0.7883  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 20/999
+开始第34轮
+epoch 34/60  train_loss=0.1203  train_acc=0.9617  val_loss=1.2045  val_acc=0.7844  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 21/999
+开始第35轮
+epoch 35/60  train_loss=0.0549  train_acc=0.9847  val_loss=1.2656  val_acc=0.7907  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 22/999
+开始第36轮
+epoch 36/60  train_loss=0.0143  train_acc=0.9964  val_loss=1.2761  val_acc=0.7986  耗时=12.0s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 23/999
+开始第37轮
+epoch 37/60  train_loss=0.0914  train_acc=0.9709  val_loss=1.3081  val_acc=0.7780  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 24/999
+开始第38轮
+epoch 38/60  train_loss=0.0783  train_acc=0.9743  val_loss=1.4744  val_acc=0.7562  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 25/999
+开始第39轮
+epoch 39/60  train_loss=0.0813  train_acc=0.9740  val_loss=1.3988  val_acc=0.7812  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 26/999
+开始第40轮
+epoch 40/60  train_loss=0.0652  train_acc=0.9792  val_loss=1.4736  val_acc=0.7577  耗时=12.0s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 27/999
+开始第41轮
+epoch 41/60  train_loss=0.0717  train_acc=0.9772  val_loss=1.3933  val_acc=0.7732  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 28/999
+开始第42轮
+epoch 42/60  train_loss=0.0333  train_acc=0.9897  val_loss=1.4164  val_acc=0.7764  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 29/999
+开始第43轮
+epoch 43/60  train_loss=0.0814  train_acc=0.9749  val_loss=1.5531  val_acc=0.7454  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 30/999
+开始第44轮
+epoch 44/60  train_loss=0.0402  train_acc=0.9871  val_loss=1.4377  val_acc=0.7840  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 31/999
+开始第45轮
+epoch 45/60  train_loss=0.0544  train_acc=0.9824  val_loss=1.4541  val_acc=0.7764  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 32/999
+开始第46轮
+epoch 46/60  train_loss=0.0718  train_acc=0.9771  val_loss=1.3563  val_acc=0.7820  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 33/999
+开始第47轮
+epoch 47/60  train_loss=0.0552  train_acc=0.9832  val_loss=1.4058  val_acc=0.7855  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 34/999
+开始第48轮
+epoch 48/60  train_loss=0.0395  train_acc=0.9871  val_loss=1.3675  val_acc=0.7808  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 35/999
+开始第49轮
+epoch 49/60  train_loss=0.0412  train_acc=0.9869  val_loss=1.4271  val_acc=0.7840  耗时=11.9s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 36/999
+开始第50轮
+epoch 50/60  train_loss=0.0880  train_acc=0.9746  val_loss=1.1762  val_acc=0.8165  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 37/999
+开始第51轮
+epoch 51/60  train_loss=0.0026  train_acc=0.9998  val_loss=1.2171  val_acc=0.8205  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 38/999
+开始第52轮
+epoch 52/60  train_loss=0.0021  train_acc=0.9996  val_loss=1.3695  val_acc=0.7986  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 39/999
+开始第53轮
+epoch 53/60  train_loss=0.1195  train_acc=0.9639  val_loss=1.4110  val_acc=0.7689  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 40/999
+开始第54轮
+epoch 54/60  train_loss=0.0308  train_acc=0.9915  val_loss=1.3513  val_acc=0.7986  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 41/999
+开始第55轮
+epoch 55/60  train_loss=0.0512  train_acc=0.9849  val_loss=1.3812  val_acc=0.7796  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 42/999
+开始第56轮
+epoch 56/60  train_loss=0.0456  train_acc=0.9849  val_loss=1.3022  val_acc=0.8050  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 43/999
+开始第57轮
+epoch 57/60  train_loss=0.0364  train_acc=0.9881  val_loss=1.4624  val_acc=0.7879  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 44/999
+开始第58轮
+epoch 58/60  train_loss=0.0470  train_acc=0.9858  val_loss=1.4525  val_acc=0.7907  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 45/999
+开始第59轮
+epoch 59/60  train_loss=0.0501  train_acc=0.9846  val_loss=1.4462  val_acc=0.7816  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 46/999
+开始第60轮
+epoch 60/60  train_loss=0.0427  train_acc=0.9868  val_loss=1.6309  val_acc=0.7681  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0031  门槛=0.9981  ← 无进步 47/999
+
+实际训练 60 轮（原计划 60 轮，跑满全程）
+训练总耗时 = 724.7 秒（60 轮，平均 12.1 秒/轮）
+最佳 val_acc = 0.8205
+模型已保存为 /root/out/butterfly_model_s128.npz
+
+=========== 结束 ===========
+Sat Dec 12 15:35:14 CST 2026

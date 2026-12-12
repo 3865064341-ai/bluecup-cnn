@@ -1,0 +1,98 @@
+=========== 128x128 + conv4 ===========
+Sat Dec 12 15:08:16 CST 2026
+GPU 加速已启用（模式: full）
+全部数据: (12594, 128, 128, 3)
+训练集: 20152   验证集: 2518
+conv1_w std: 0.2518658
+conv2_w std: 0.08353514
+conv3_w std: 0.058749985
+W1      std: 0.12563926
+FC_IN       : 128
+总参数量    : 270,244
+  训练器就绪：12 个参数张量，共 270,244 个数
+  显存池: {'pooled_bytes': 1079952, 'pooled_blocks': 10}
+配置: lr=0.001  增强=关  早停耐心=999
+开始第1轮
+  [自检] prob 行和 1.000000  loss=5.0667
+epoch  1/25  train_loss=3.9798  train_acc=0.0843  val_loss=3.2290  val_acc=0.2045  耗时=5.9s
+          [早停] 历史最低 val_loss=3.2290  门槛=3.2129  ← 新低
+开始第2轮
+epoch  2/25  train_loss=2.6529  train_acc=0.3183  val_loss=2.3179  val_acc=0.3900  耗时=11.9s
+          [早停] 历史最低 val_loss=2.3179  门槛=2.3063  ← 新低
+开始第3轮
+epoch  3/25  train_loss=1.9529  train_acc=0.4745  val_loss=1.8953  val_acc=0.4909  耗时=12.1s
+          [早停] 历史最低 val_loss=1.8953  门槛=1.8858  ← 新低
+开始第4轮
+epoch  4/25  train_loss=1.5151  train_acc=0.5834  val_loss=1.5571  val_acc=0.5818  耗时=12.2s
+          [早停] 历史最低 val_loss=1.5571  门槛=1.5493  ← 新低
+开始第5轮
+epoch  5/25  train_loss=1.2530  train_acc=0.6488  val_loss=1.3586  val_acc=0.6259  耗时=12.6s
+          [早停] 历史最低 val_loss=1.3586  门槛=1.3518  ← 新低
+开始第6轮
+epoch  6/25  train_loss=1.0650  train_acc=0.7016  val_loss=1.2517  val_acc=0.6632  耗时=12.6s
+          [早停] 历史最低 val_loss=1.2517  门槛=1.2454  ← 新低
+开始第7轮
+epoch  7/25  train_loss=0.9240  train_acc=0.7362  val_loss=1.1923  val_acc=0.6759  耗时=12.4s
+          [早停] 历史最低 val_loss=1.1923  门槛=1.1864  ← 新低
+开始第8轮
+epoch  8/25  train_loss=0.8022  train_acc=0.7695  val_loss=1.1862  val_acc=0.6855  耗时=12.6s
+          [早停] 历史最低 val_loss=1.1862  门槛=1.1803  ← 新低
+开始第9轮
+epoch  9/25  train_loss=0.7062  train_acc=0.7934  val_loss=1.1105  val_acc=0.7053  耗时=12.4s
+          [早停] 历史最低 val_loss=1.1105  门槛=1.1049  ← 新低
+开始第10轮
+epoch 10/25  train_loss=0.6126  train_acc=0.8191  val_loss=1.0166  val_acc=0.7335  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 新低
+开始第11轮
+epoch 11/25  train_loss=0.5511  train_acc=0.8355  val_loss=1.0622  val_acc=0.7307  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 1/999
+开始第12轮
+epoch 12/25  train_loss=0.4923  train_acc=0.8494  val_loss=1.1535  val_acc=0.7212  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 2/999
+开始第13轮
+epoch 13/25  train_loss=0.4344  train_acc=0.8670  val_loss=1.0658  val_acc=0.7442  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 3/999
+开始第14轮
+epoch 14/25  train_loss=0.3808  train_acc=0.8810  val_loss=1.0850  val_acc=0.7319  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 4/999
+开始第15轮
+epoch 15/25  train_loss=0.3380  train_acc=0.8937  val_loss=1.0273  val_acc=0.7498  耗时=12.1s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 5/999
+开始第16轮
+epoch 16/25  train_loss=0.2951  train_acc=0.9065  val_loss=1.0574  val_acc=0.7609  耗时=12.4s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 6/999
+开始第17轮
+epoch 17/25  train_loss=0.2734  train_acc=0.9110  val_loss=1.2080  val_acc=0.7216  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 7/999
+开始第18轮
+epoch 18/25  train_loss=0.2505  train_acc=0.9171  val_loss=1.1182  val_acc=0.7562  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 8/999
+开始第19轮
+epoch 19/25  train_loss=0.2154  train_acc=0.9312  val_loss=1.1111  val_acc=0.7558  耗时=12.3s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 9/999
+开始第20轮
+epoch 20/25  train_loss=0.1991  train_acc=0.9342  val_loss=1.2428  val_acc=0.7446  耗时=12.2s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 10/999
+开始第21轮
+epoch 21/25  train_loss=0.1833  train_acc=0.9391  val_loss=1.2888  val_acc=0.7431  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 11/999
+开始第22轮
+epoch 22/25  train_loss=0.1670  train_acc=0.9459  val_loss=1.2033  val_acc=0.7661  耗时=12.5s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 12/999
+开始第23轮
+epoch 23/25  train_loss=0.1674  train_acc=0.9456  val_loss=1.2588  val_acc=0.7482  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 13/999
+开始第24轮
+epoch 24/25  train_loss=0.1294  train_acc=0.9579  val_loss=1.3182  val_acc=0.7450  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 14/999
+开始第25轮
+epoch 25/25  train_loss=0.1260  train_acc=0.9580  val_loss=1.2463  val_acc=0.7720  耗时=12.6s
+          [早停] 历史最低 val_loss=1.0166  门槛=1.0115  ← 无进步 15/999
+
+实际训练 25 轮（原计划 25 轮，跑满全程）
+训练总耗时 = 303.8 秒（25 轮，平均 12.2 秒/轮）
+最佳 val_acc = 0.7720
+模型已保存为 /root/out/butterfly_model_s128.npz
+
+=========== 结束 ===========
+Sat Dec 12 15:13:41 CST 2026

@@ -1,0 +1,82 @@
+=========== ResNet-14 @128x128, 60 轮 ===========
+Sat Dec 12 15:49:48 CST 2026
+======================================================================
+ResNet-14 训练（13 卷积 + 残差 + BN）
+======================================================================
+全部数据: (12594, 128, 128, 3)   读图 16.6 秒
+训练集: 20152   验证集: 2518
+参数量: 180,916
+配置: lr=0.001  batch=64  epochs=60  权重衰减=0.0001
+显存池: {'pooled_bytes': 0, 'pooled_blocks': 0}
+
+epoch   1/60  train_loss=3.6752  train_acc=0.1538  val_loss=3.0883  val_acc=0.2407  耗时=8.1s  <- 新最好
+epoch   2/60  train_loss=2.5450  train_acc=0.3578  val_loss=2.6367  val_acc=0.3264  耗时=12.1s  <- 新最好
+epoch   3/60  train_loss=2.0230  train_acc=0.4711  val_loss=3.1232  val_acc=0.2542  耗时=11.3s
+epoch   4/60  train_loss=1.6662  train_acc=0.5531  val_loss=2.2385  val_acc=0.3948  耗时=11.6s  <- 新最好
+epoch   5/60  train_loss=1.4211  train_acc=0.6196  val_loss=1.6673  val_acc=0.5492  耗时=11.3s  <- 新最好
+epoch   6/60  train_loss=1.2251  train_acc=0.6702  val_loss=1.7240  val_acc=0.5377  耗时=11.4s
+epoch   7/60  train_loss=1.0808  train_acc=0.7058  val_loss=1.3730  val_acc=0.6148  耗时=11.6s  <- 新最好
+epoch   8/60  train_loss=0.9680  train_acc=0.7363  val_loss=1.2375  val_acc=0.6585  耗时=11.6s  <- 新最好
+epoch   9/60  train_loss=0.8686  train_acc=0.7618  val_loss=1.3854  val_acc=0.6108  耗时=11.4s
+epoch  10/60  train_loss=0.7833  train_acc=0.7853  val_loss=1.3261  val_acc=0.6354  耗时=11.4s
+epoch  11/60  train_loss=0.7160  train_acc=0.8026  val_loss=1.1638  val_acc=0.6779  耗时=11.6s  <- 新最好
+epoch  12/60  train_loss=0.6588  train_acc=0.8174  val_loss=1.1860  val_acc=0.6684  耗时=11.6s
+epoch  13/60  train_loss=0.6010  train_acc=0.8300  val_loss=1.1174  val_acc=0.6894  耗时=11.6s  <- 新最好
+epoch  14/60  train_loss=0.5511  train_acc=0.8471  val_loss=1.2684  val_acc=0.6636  耗时=11.3s
+epoch  15/60  train_loss=0.5259  train_acc=0.8522  val_loss=1.1609  val_acc=0.6863  耗时=11.4s
+epoch  16/60  train_loss=0.4905  train_acc=0.8613  val_loss=1.3070  val_acc=0.6644  耗时=11.5s
+epoch  17/60  train_loss=0.4485  train_acc=0.8725  val_loss=1.0834  val_acc=0.7006  耗时=11.6s  <- 新最好
+epoch  18/60  train_loss=0.4153  train_acc=0.8831  val_loss=1.1719  val_acc=0.6966  耗时=11.5s
+epoch  19/60  train_loss=0.3792  train_acc=0.8903  val_loss=1.0243  val_acc=0.7200  耗时=11.3s  <- 新最好
+epoch  20/60  train_loss=0.3626  train_acc=0.8933  val_loss=0.9248  val_acc=0.7550  耗时=11.4s  <- 新最好
+epoch  21/60  train_loss=0.3207  train_acc=0.9065  val_loss=0.9891  val_acc=0.7391  耗时=11.6s
+epoch  22/60  train_loss=0.3081  train_acc=0.9101  val_loss=1.0195  val_acc=0.7327  耗时=11.6s
+epoch  23/60  train_loss=0.2949  train_acc=0.9135  val_loss=1.1793  val_acc=0.6962  耗时=11.6s
+epoch  24/60  train_loss=0.2715  train_acc=0.9183  val_loss=1.0231  val_acc=0.7387  耗时=11.5s
+epoch  25/60  train_loss=0.2515  train_acc=0.9277  val_loss=0.9679  val_acc=0.7478  耗时=11.5s
+epoch  26/60  train_loss=0.2325  train_acc=0.9331  val_loss=1.0585  val_acc=0.7323  耗时=11.5s
+epoch  27/60  train_loss=0.2232  train_acc=0.9340  val_loss=0.9864  val_acc=0.7502  耗时=11.6s
+epoch  28/60  train_loss=0.1970  train_acc=0.9429  val_loss=0.9064  val_acc=0.7788  耗时=11.5s  <- 新最好
+epoch  29/60  train_loss=0.1928  train_acc=0.9444  val_loss=1.1291  val_acc=0.7276  耗时=11.3s
+epoch  30/60  train_loss=0.1783  train_acc=0.9483  val_loss=1.1774  val_acc=0.7168  耗时=11.5s
+epoch  31/60  train_loss=0.1593  train_acc=0.9540  val_loss=1.0674  val_acc=0.7347  耗时=11.7s
+epoch  32/60  train_loss=0.1646  train_acc=0.9525  val_loss=1.1326  val_acc=0.7315  耗时=11.6s
+epoch  33/60  train_loss=0.1525  train_acc=0.9565  val_loss=1.2017  val_acc=0.7196  耗时=11.7s
+epoch  34/60  train_loss=0.1347  train_acc=0.9623  val_loss=1.6704  val_acc=0.6461  耗时=11.4s
+epoch  35/60  train_loss=0.1354  train_acc=0.9603  val_loss=1.4874  val_acc=0.6593  耗时=11.5s
+epoch  36/60  train_loss=0.1355  train_acc=0.9611  val_loss=1.2338  val_acc=0.7085  耗时=11.6s
+  >>> 第37轮：学习率降到 0.000200
+epoch  37/60  train_loss=0.0515  train_acc=0.9921  val_loss=0.6877  val_acc=0.8233  耗时=11.6s  <- 新最好
+epoch  38/60  train_loss=0.0340  train_acc=0.9967  val_loss=0.6808  val_acc=0.8284  耗时=11.3s  <- 新最好
+epoch  39/60  train_loss=0.0303  train_acc=0.9975  val_loss=0.6967  val_acc=0.8217  耗时=11.3s
+epoch  40/60  train_loss=0.0284  train_acc=0.9981  val_loss=0.6974  val_acc=0.8276  耗时=11.3s
+epoch  41/60  train_loss=0.0266  train_acc=0.9989  val_loss=0.7093  val_acc=0.8233  耗时=11.5s
+epoch  42/60  train_loss=0.0256  train_acc=0.9984  val_loss=0.7027  val_acc=0.8233  耗时=11.6s
+epoch  43/60  train_loss=0.0232  train_acc=0.9989  val_loss=0.7326  val_acc=0.8209  耗时=11.6s
+epoch  44/60  train_loss=0.0228  train_acc=0.9987  val_loss=0.7157  val_acc=0.8253  耗时=11.6s
+epoch  45/60  train_loss=0.0242  train_acc=0.9982  val_loss=0.7451  val_acc=0.8181  耗时=11.3s
+epoch  46/60  train_loss=0.0214  train_acc=0.9990  val_loss=0.7559  val_acc=0.8125  耗时=11.5s
+epoch  47/60  train_loss=0.0203  train_acc=0.9990  val_loss=0.7457  val_acc=0.8225  耗时=11.6s
+epoch  48/60  train_loss=0.0194  train_acc=0.9994  val_loss=0.7557  val_acc=0.8157  耗时=11.6s
+epoch  49/60  train_loss=0.0211  train_acc=0.9982  val_loss=0.7768  val_acc=0.8118  耗时=11.5s
+epoch  50/60  train_loss=0.0182  train_acc=0.9993  val_loss=0.7802  val_acc=0.8106  耗时=11.3s
+epoch  51/60  train_loss=0.0183  train_acc=0.9987  val_loss=0.8059  val_acc=0.8090  耗时=11.4s
+  >>> 第52轮：学习率降到 0.000040
+epoch  52/60  train_loss=0.0148  train_acc=0.9994  val_loss=0.7429  val_acc=0.8205  耗时=11.4s
+epoch  53/60  train_loss=0.0118  train_acc=0.9999  val_loss=0.7442  val_acc=0.8201  耗时=11.4s
+epoch  54/60  train_loss=0.0110  train_acc=0.9999  val_loss=0.7452  val_acc=0.8217  耗时=11.5s
+epoch  55/60  train_loss=0.0116  train_acc=0.9999  val_loss=0.7396  val_acc=0.8201  耗时=11.6s
+epoch  56/60  train_loss=0.0113  train_acc=0.9999  val_loss=0.7399  val_acc=0.8217  耗时=11.4s
+epoch  57/60  train_loss=0.0114  train_acc=0.9998  val_loss=0.7484  val_acc=0.8197  耗时=11.6s
+epoch  58/60  train_loss=0.0108  train_acc=0.9998  val_loss=0.7537  val_acc=0.8169  耗时=11.4s
+epoch  59/60  train_loss=0.0107  train_acc=0.9999  val_loss=0.7513  val_acc=0.8197  耗时=11.4s
+epoch  60/60  train_loss=0.0102  train_acc=1.0000  val_loss=0.7452  val_acc=0.8161  耗时=11.5s
+
+最佳 val_acc = 0.8284
+训练总耗时 = 686.7 秒（60 轮，平均 11.4 秒/轮）
+模型已保存: /root/out/resnet14_s128.npz
+曲线已保存: /root/out/resnet14_curves_s128.png
+总耗时 707.5 秒
+
+=========== 结束 ===========
+Sat Dec 12 16:01:36 CST 2026

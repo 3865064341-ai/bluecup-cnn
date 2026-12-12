@@ -1,0 +1,45 @@
+==============================================
+实验 A：关闭增强，25 轮，不早停
+  目的：验证「增强是把准确率拉下来的原因」
+==============================================
+epoch 20/25  train_loss=0.6186  train_acc=0.8125  val_loss=1.2369  val_acc=0.6811  耗时=1.5s
+epoch 21/25  train_loss=0.5918  train_acc=0.8211  val_loss=1.2044  val_acc=0.6998  耗时=1.5s
+epoch 22/25  train_loss=0.5702  train_acc=0.8251  val_loss=1.1698  val_acc=0.7017  耗时=1.5s
+epoch 23/25  train_loss=0.5222  train_acc=0.8422  val_loss=1.2093  val_acc=0.6958  耗时=1.5s
+epoch 24/25  train_loss=0.5056  train_acc=0.8444  val_loss=1.2174  val_acc=0.6974  耗时=1.5s
+epoch 25/25  train_loss=0.4802  train_acc=0.8505  val_loss=1.2188  val_acc=0.7057  耗时=1.5s
+训练总耗时 = 37.8 秒（25 轮，平均 1.5 秒/轮）
+最佳 val_acc = 0.7057
+
+==============================================
+实验 B：开增强，60 轮，不早停
+  目的：验证「增强只是需要更多轮数」
+==============================================
+epoch 55/60  train_loss=0.2650  train_acc=0.9131  val_loss=2.0542  val_acc=0.6362  耗时=1.5s
+epoch 56/60  train_loss=0.2592  train_acc=0.9137  val_loss=2.3407  val_acc=0.6033  耗时=1.6s
+epoch 57/60  train_loss=0.2606  train_acc=0.9135  val_loss=2.3637  val_acc=0.5945  耗时=1.6s
+epoch 58/60  train_loss=0.2484  train_acc=0.9165  val_loss=2.0369  val_acc=0.6219  耗时=1.5s
+epoch 59/60  train_loss=0.2343  train_acc=0.9235  val_loss=2.1836  val_acc=0.6223  耗时=1.5s
+epoch 60/60  train_loss=0.2415  train_acc=0.9205  val_loss=2.0870  val_acc=0.6485  耗时=1.5s
+训练总耗时 = 92.5 秒（60 轮，平均 1.5 秒/轮）
+最佳 val_acc = 0.6485
+
+==============================================
+实验 C：开增强，60 轮，lr=0.0005
+  目的：验证「学习率后期太大导致震荡」
+==============================================
+epoch 55/60  train_loss=0.6261  train_acc=0.8122  val_loss=2.3766  val_acc=0.5071  耗时=1.5s
+epoch 56/60  train_loss=0.6173  train_acc=0.8148  val_loss=2.2461  val_acc=0.5346  耗时=1.5s
+epoch 57/60  train_loss=0.6029  train_acc=0.8194  val_loss=2.7243  val_acc=0.4849  耗时=1.5s
+epoch 58/60  train_loss=0.5964  train_acc=0.8224  val_loss=2.3110  val_acc=0.5246  耗时=1.5s
+epoch 59/60  train_loss=0.5928  train_acc=0.8230  val_loss=1.9430  val_acc=0.5747  耗时=1.5s
+epoch 60/60  train_loss=0.5733  train_acc=0.8261  val_loss=2.5419  val_acc=0.5056  耗时=1.5s
+训练总耗时 = 92.7 秒（60 轮，平均 1.5 秒/轮）
+最佳 val_acc = 0.5782
+
+==============================================
+汇总
+==============================================
+实验 A : 最佳 val_acc = 0.7057
+实验 B : 最佳 val_acc = 0.6485
+实验 C : 最佳 val_acc = 0.5782

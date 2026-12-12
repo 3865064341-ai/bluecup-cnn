@@ -624,7 +624,7 @@ extern "C" int launch_augment(const float *x, float *out,
 //    bc1 = 1-0.9^t，bc2 = 1-0.999^t 在主机端算好传进来
 // ----------------------------------------------------------------------------
 __global__ void adam_kernel(float *p, const float *g, float *m, float *v,
-                            float lr, float bc1, float bc2, long n) {
+                            float lr, float bc1, float bc2, float wd, long n) {
     long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     float gi = g[i];
@@ -634,14 +634,15 @@ __global__ void adam_kernel(float *p, const float *g, float *m, float *v,
     v[i] = vi;
     float mh = mi / bc1;
     float vh = vi / bc2;
-    p[i] -= lr * mh / (sqrtf(vh) + 1e-8f);
+    // 解耦权重衰减（AdamW）：只看参数本身，不看梯度
+    p[i] -= lr * (mh / (sqrtf(vh) + 1e-8f) + wd * p[i]);
 }
 
 extern "C" int launch_adam(float *p, const float *g, float *m, float *v,
-                           float lr, float bc1, float bc2, long n) {
+                           float lr, float bc1, float bc2, float wd, long n) {
     int block = 256;
     long grid = (n + block - 1) / block;
-    adam_kernel<<<(unsigned)grid, block>>>(p, g, m, v, lr, bc1, bc2, n);
+    adam_kernel<<<(unsigned)grid, block>>>(p, g, m, v, lr, bc1, bc2, wd, n);
     cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) { set_error("adam_kernel", e); return -1; }
     return 0;
@@ -665,5 +666,184 @@ extern "C" int launch_colsum(const float *x, float *out, int rows, int cols) {
     colsum_kernel<<<grid, block>>>(x, out, rows, cols);
     cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) { set_error("colsum_kernel", e); return -1; }
+    return 0;
+}
+
+
+// ============================================================================
+//  ======  Residual / BatchNorm 需要的 5 个 kernel  ======
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+//  Kernel 16: 逐通道求 sum(x) 和 sum(x^2)
+//    x: (N,H,W,C) 压平成 (total, C)。out1[c]=Σx, out2[c]=Σx²
+//    ⚠️ out1/out2 必须先清零（外层用 cnn_memset0）
+//    做法：每个 block 用共享内存累加自己负责的元素，最后一次原子加进全局
+// ----------------------------------------------------------------------------
+__global__ void chan_sums_kernel(const float *x, float *out1, float *out2,
+                                 long total, int C) {
+    extern __shared__ float sh[];              // 2*C 个 float
+    for (int i = threadIdx.x; i < 2 * C; i += blockDim.x) sh[i] = 0.0f;
+    __syncthreads();
+
+    for (long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
+         i < total;
+         i += (long)gridDim.x * blockDim.x) {
+        int c = (int)(i % C);
+        float v = x[i];
+        atomicAdd(&sh[c], v);
+        atomicAdd(&sh[C + c], v * v);
+    }
+    __syncthreads();
+
+    for (int i = threadIdx.x; i < C; i += blockDim.x) {
+        if (sh[i] != 0.0f)      atomicAdd(&out1[i], sh[i]);
+        if (sh[C + i] != 0.0f)  atomicAdd(&out2[i], sh[C + i]);
+    }
+}
+
+extern "C" int launch_chan_sums(const float *x, float *out1, float *out2,
+                                long total, int C) {
+    int block = 256;
+    int grid = 512;
+    if (grid * block > total) grid = (int)((total + block - 1) / block);
+    if (grid < 1) grid = 1;
+    size_t smem = 2 * C * sizeof(float);
+    chan_sums_kernel<<<grid, block, smem>>>(x, out1, out2, total, C);
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) { set_error("chan_sums_kernel", e); return -1; }
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+//  Kernel 17: BN 归一化
+//    xhat = (x - mean[c]) / sqrt(var[c] + eps)
+//    out  = gamma[c] * xhat + beta[c]
+//    同时把 xhat 写出来（反向要用）
+// ----------------------------------------------------------------------------
+__global__ void bn_apply_kernel(const float *x, float *out, float *xhat_out,
+                                const float *mean, const float *var,
+                                const float *gamma, const float *beta,
+                                long total, int C, float eps) {
+    long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    int c = (int)(i % C);
+    float xh = (x[i] - mean[c]) * rsqrtf(var[c] + eps);
+    xhat_out[i] = xh;
+    out[i] = gamma[c] * xh + beta[c];
+}
+
+extern "C" int launch_bn_apply(const float *x, float *out, float *xhat,
+                               const float *mean, const float *var,
+                               const float *gamma, const float *beta,
+                               long total, int C, float eps) {
+    int block = 256;
+    long grid = (total + block - 1) / block;
+    bn_apply_kernel<<<(unsigned)grid, block>>>(x, out, xhat, mean, var,
+                                               gamma, beta, total, C, eps);
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) { set_error("bn_apply_kernel", e); return -1; }
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+//  Kernel 18: BN 反向的逐通道求和
+//    s1[c]     = Σ (dy * gamma)
+//    s2[c]     = Σ (dy * gamma * xhat)
+//    dgamma[c] = Σ (dy * xhat)
+//    dbeta[c]  = Σ dy
+//    四个输出都必须先清零
+// ----------------------------------------------------------------------------
+__global__ void bn_bwd_sums_kernel(const float *dy, const float *xhat,
+                                   const float *gamma,
+                                   float *s1, float *s2, float *dgamma, float *dbeta,
+                                   long total, int C) {
+    extern __shared__ float sh[];              // 4*C
+    for (int i = threadIdx.x; i < 4 * C; i += blockDim.x) sh[i] = 0.0f;
+    __syncthreads();
+
+    for (long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
+         i < total;
+         i += (long)gridDim.x * blockDim.x) {
+        int c = (int)(i % C);
+        float d = dy[i];
+        float xh = xhat[i];
+        float dg = d * gamma[c];
+        atomicAdd(&sh[c],           dg);
+        atomicAdd(&sh[C + c],       dg * xh);
+        atomicAdd(&sh[2 * C + c],   d * xh);
+        atomicAdd(&sh[3 * C + c],   d);
+    }
+    __syncthreads();
+
+    for (int i = threadIdx.x; i < C; i += blockDim.x) {
+        if (sh[i] != 0.0f)          atomicAdd(&s1[i],     sh[i]);
+        if (sh[C + i] != 0.0f)      atomicAdd(&s2[i],     sh[C + i]);
+        if (sh[2 * C + i] != 0.0f)  atomicAdd(&dgamma[i], sh[2 * C + i]);
+        if (sh[3 * C + i] != 0.0f)  atomicAdd(&dbeta[i],  sh[3 * C + i]);
+    }
+}
+
+extern "C" int launch_bn_bwd_sums(const float *dy, const float *xhat,
+                                  const float *gamma,
+                                  float *s1, float *s2, float *dgamma, float *dbeta,
+                                  long total, int C) {
+    int block = 256;
+    int grid = 512;
+    if (grid * block > total) grid = (int)((total + block - 1) / block);
+    if (grid < 1) grid = 1;
+    size_t smem = 4 * C * sizeof(float);
+    bn_bwd_sums_kernel<<<grid, block, smem>>>(dy, xhat, gamma, s1, s2,
+                                              dgamma, dbeta, total, C);
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) { set_error("bn_bwd_sums_kernel", e); return -1; }
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+//  Kernel 19: BN 反向的 dx
+//    dx = invstd/m * (m*dxhat - s1 - xhat*s2),  dxhat = dy*gamma
+//    m = 每个通道参与归约的元素个数（N*H*W）
+// ----------------------------------------------------------------------------
+__global__ void bn_bwd_dx_kernel(const float *dy, const float *xhat,
+                                 const float *gamma, const float *var,
+                                 const float *s1, const float *s2,
+                                 float *dx, long total, int C, float m, float eps) {
+    long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    int c = (int)(i % C);
+    float inv = rsqrtf(var[c] + eps);
+    float dxhat = dy[i] * gamma[c];
+    dx[i] = inv / m * (m * dxhat - s1[c] - xhat[i] * s2[c]);
+}
+
+extern "C" int launch_bn_bwd_dx(const float *dy, const float *xhat,
+                                const float *gamma, const float *var,
+                                const float *s1, const float *s2,
+                                float *dx, long total, int C, float m, float eps) {
+    int block = 256;
+    long grid = (total + block - 1) / block;
+    bn_bwd_dx_kernel<<<(unsigned)grid, block>>>(dy, xhat, gamma, var, s1, s2,
+                                                dx, total, C, m, eps);
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) { set_error("bn_bwd_dx_kernel", e); return -1; }
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+//  Kernel 20: 就地相加  y += x （残差连接用）
+// ----------------------------------------------------------------------------
+__global__ void add_inplace_kernel(float *y, const float *x, long total) {
+    long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    y[i] += x[i];
+}
+
+extern "C" int launch_add_inplace(float *y, const float *x, long total) {
+    int block = 256;
+    long grid = (total + block - 1) / block;
+    add_inplace_kernel<<<(unsigned)grid, block>>>(y, x, total);
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) { set_error("add_inplace_kernel", e); return -1; }
     return 0;
 }

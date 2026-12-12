@@ -114,9 +114,21 @@ def _load():
     L.launch_augment.restype = I
     L.launch_augment.argtypes = [P, P, P, P, P, P, P, P, P, P, I, I, I, I, I]
     L.launch_adam.restype = I
-    L.launch_adam.argtypes = [P, P, P, P, F, F, F, Lg]
+    L.launch_adam.argtypes = [P, P, P, P, F, F, F, F, Lg]
     L.launch_colsum.restype = I
     L.launch_colsum.argtypes = [P, P, I, I]
+
+    # ---- BatchNorm / 残差需要的 ----
+    L.launch_chan_sums.restype = I
+    L.launch_chan_sums.argtypes = [P, P, P, Lg, I]
+    L.launch_bn_apply.restype = I
+    L.launch_bn_apply.argtypes = [P, P, P, P, P, P, P, Lg, I, F]
+    L.launch_bn_bwd_sums.restype = I
+    L.launch_bn_bwd_sums.argtypes = [P, P, P, P, P, P, P, Lg, I]
+    L.launch_bn_bwd_dx.restype = I
+    L.launch_bn_bwd_dx.argtypes = [P, P, P, P, P, P, P, Lg, I, F, F]
+    L.launch_add_inplace.restype = I
+    L.launch_add_inplace.argtypes = [P, P, Lg]
 
     _lib = L
     return L
@@ -240,11 +252,12 @@ def augment(d_x, k, c, h0, w0, crop=0.125):
     return out, s
 
 
-def adam_(d_p, d_g, d_m, d_v, lr, bc1, bc2):
-    """就地 Adam 更新（p 会被改动）"""
+def adam_(d_p, d_g, d_m, d_v, lr, bc1, bc2, wd=0.0):
+    """就地 Adam 更新（p 会被改动）。wd>0 时用解耦权重衰减（AdamW）"""
     assert d_p.size == d_g.size == d_m.size == d_v.size
     _chk(_load().launch_adam(d_p.ptr, d_g.ptr, d_m.ptr, d_v.ptr,
-                             float(lr), float(bc1), float(bc2), d_p.size), "adam")
+                             float(lr), float(bc1), float(bc2), float(wd),
+                             d_p.size), "adam")
     return d_p
 
 
@@ -258,6 +271,119 @@ def colsum(d_x):
 
 def zeros_dev_like(d):
     return zeros_dev(d.shape)
+
+
+# ============================================================================
+#  BatchNorm（沿 (N,H,W) 归约，按通道归一化）
+#
+#  实现说明：均值/方差用「一遍扫描法」——先求 sum(x) 和 sum(x²)，再算
+#      mean = sum/m,  var = sum2/m - mean²
+#  相比两遍扫描会损失一点精度，但本网络的激活值量级温和（mean 与 std 同阶），
+#  舍入误差在 1e-4 量级，对训练无影响。对拍测试里会量化这个差异。
+# ============================================================================
+BN_EPS = 1e-5
+BN_MOMENTUM = 0.1
+
+
+def chan_sums(d_x):
+    """逐通道 sum(x) 与 sum(x²)。d_x: (N,H,W,C) -> (sum1 (C,), sum2 (C,))"""
+    C = d_x.shape[-1]
+    total = d_x.size
+    s1 = zeros_dev((C,))
+    s2 = zeros_dev((C,))
+    _chk(_load().launch_chan_sums(d_x.ptr, s1.ptr, s2.ptr, total, C), "chan_sums")
+    return s1, s2
+
+
+def bn_apply(d_x, d_mean, d_var, d_gamma, d_beta, eps=BN_EPS):
+    """归一化。返回 (out, xhat)，xhat 留着给反向用"""
+    C = d_x.shape[-1]
+    total = d_x.size
+    out = _alloc(d_x.shape)
+    xhat = _alloc(d_x.shape)
+    _chk(_load().launch_bn_apply(d_x.ptr, out.ptr, xhat.ptr,
+                                 d_mean.ptr, d_var.ptr, d_gamma.ptr, d_beta.ptr,
+                                 total, C, float(eps)), "bn_apply")
+    return out, xhat
+
+
+def bn_bwd_sums(d_dy, d_xhat, d_gamma):
+    """返回 (s1, s2, dgamma, dbeta)"""
+    C = d_dy.shape[-1]
+    total = d_dy.size
+    s1 = zeros_dev((C,))
+    s2 = zeros_dev((C,))
+    dg = zeros_dev((C,))
+    db = zeros_dev((C,))
+    _chk(_load().launch_bn_bwd_sums(d_dy.ptr, d_xhat.ptr, d_gamma.ptr,
+                                    s1.ptr, s2.ptr, dg.ptr, db.ptr,
+                                    total, C), "bn_bwd_sums")
+    return s1, s2, dg, db
+
+
+def bn_bwd_dx(d_dy, d_xhat, d_gamma, d_var, d_s1, d_s2, m, eps=BN_EPS):
+    """返回 dx"""
+    C = d_dy.shape[-1]
+    total = d_dy.size
+    dx = _alloc(d_dy.shape)
+    _chk(_load().launch_bn_bwd_dx(d_dy.ptr, d_xhat.ptr, d_gamma.ptr, d_var.ptr,
+                                  d_s1.ptr, d_s2.ptr, dx.ptr,
+                                  total, C, float(m), float(eps)), "bn_bwd_dx")
+    return dx
+
+
+def add_inplace(d_y, d_x):
+    """就地 y += x（残差连接）"""
+    assert d_y.size == d_x.size, f"add_inplace 尺寸不匹配 {d_y.shape} vs {d_x.shape}"
+    _chk(_load().launch_add_inplace(d_y.ptr, d_x.ptr, d_y.size), "add_inplace")
+    return d_y
+
+
+class BnState:
+    """一层 BN 的显存状态：gamma/beta/滑动均值/滑动方差"""
+    __slots__ = ("gamma", "beta", "rm", "rv")
+
+    def __init__(self, gamma, beta, rm, rv):
+        self.gamma, self.beta, self.rm, self.rv = gamma, beta, rm, rv
+
+
+def bn_forward(d_x, st, training, eps=BN_EPS, momentum=BN_MOMENTUM):
+    """BN 前向。
+    training=True : 用当前 batch 的均值方差，并把统计量混进滑动平均
+    training=False: 用滑动平均（推理必须走这条，否则结果对不上且不报错）
+    返回 (out, cache)，cache 在推理时为 None
+    """
+    C = d_x.shape[-1]
+    if training:
+        m = d_x.size // C
+        s1, s2 = chan_sums(d_x)
+        mean_np = to_host(s1, (C,)) / m
+        var_np = to_host(s2, (C,)) / m - mean_np ** 2
+        var_np = np.maximum(var_np, 0.0).astype(F32)
+
+        # 滑动平均在主机侧更新（只有 C 个数，代价可忽略）
+        rm = to_host(st.rm, (C,))
+        rv = to_host(st.rv, (C,))
+        rm[...] = (1 - momentum) * rm + momentum * mean_np
+        rv[...] = (1 - momentum) * rv + momentum * var_np
+        _chk(_load().cnn_h2d(st.rm.ptr, rm.ctypes.data_as(ctypes.c_void_p), rm.nbytes), "h2d rm")
+        _chk(_load().cnn_h2d(st.rv.ptr, rv.ctypes.data_as(ctypes.c_void_p), rv.nbytes), "h2d rv")
+
+        d_mean = to_dev(mean_np)
+        d_var = to_dev(var_np)
+        out, xhat = bn_apply(d_x, d_mean, d_var, st.gamma, st.beta, eps)
+        return out, (xhat, d_mean, d_var, m)
+    else:
+        out, xhat = bn_apply(d_x, st.rm, st.rv, st.gamma, st.beta, eps)
+        return out, None
+
+
+def bn_backward(d_dy, st, cache, eps=BN_EPS):
+    """返回 (dx, dgamma, dbeta)，都是显存数组"""
+    xhat, d_mean, d_var, m = cache
+    s1, s2, dg, db = bn_bwd_sums(d_dy, xhat, st.gamma)
+    dx = bn_bwd_dx(d_dy, xhat, st.gamma, d_var, s1, s2, m, eps)
+    return dx, dg, db
 
 
 def matmul(d_a, d_b, out_shape, mode="nn"):
