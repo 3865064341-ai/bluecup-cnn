@@ -2,7 +2,8 @@
 """独立评测脚本（基础第 7 条）
 
 python extra_test.py
-python extra_test.py --model D:\Pythoncode\butterfly_modelbeifen.npz
+python extra_test.py --size 128 --model D:\Pythoncode\butterfly_model_s128.npz
+python extra_test.py --demo                     启动演示界面
 
 test 目录要求 test/类别名/*.jpg
 """
@@ -10,14 +11,24 @@ import os
 import csv
 import sys
 import time
+import argparse
 import numpy as np
 from PIL import Image
 
-MODEL_PATH = r"D:\Pythoncode\butterfly_model.npz"
-TRAIN_ROOT = r"D:\Pythoncode\butterfly\train"
-TEST_ROOT  = r"D:\Pythoncode\butterfly\test"
-OUT_DIR    = r"D:\Pythoncode\eval_out"
-IMG_SIZE   = 64                      # 必须和训练时一致
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--size", type=int, default=64, help="输入分辨率，必须和训练时一致")
+_ap.add_argument("--model", default=None, help="模型文件路径")
+_ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train")
+_ap.add_argument("--test-dir", default=r"D:\Pythoncode\butterfly\test")
+_ap.add_argument("--out-dir", default=r"D:\Pythoncode\eval_out")
+_ap.add_argument("--demo", action="store_true", help="启动 gradio 演示界面")
+_args, _ = _ap.parse_known_args()   # 宽容模式：被 robust_test 等脚本 import 时忽略多余参数
+
+IMG_SIZE   = _args.size
+MODEL_PATH = _args.model or r"D:\Pythoncode\butterfly_model_s%d.npz" % IMG_SIZE
+TRAIN_ROOT = _args.train_dir
+TEST_ROOT  = _args.test_dir
+OUT_DIR    = _args.out_dir
 BATCH      = 128
 IMG_EXTS   = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 FC_IN      = 128
@@ -271,12 +282,9 @@ def launch_demo():
 
 
 if __name__ == "__main__":
-    if "--model" in sys.argv:
-        i = sys.argv.index("--model")
-        if i + 1 < len(sys.argv):
-            MODEL_PATH = sys.argv[i + 1]
-            print(f"※ 使用命令行指定的模型: {MODEL_PATH}")
-    if "--demo" in sys.argv:
+    print(f"输入分辨率: {IMG_SIZE}x{IMG_SIZE}")
+    print(f"模型文件  : {MODEL_PATH}")
+    if _args.demo:
         launch_demo()
     else:
         main()

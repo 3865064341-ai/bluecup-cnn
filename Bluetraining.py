@@ -1,9 +1,84 @@
 import os
 import gc
+import sys
+import time
+import argparse
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
 import matplotlib.pyplot as plt
+
+# ==================== 命令行参数 ====================
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--size", type=int, default=64, help="输入分辨率（默认 64）")
+_ap.add_argument("--epochs", type=int, default=25, help="训练轮数（默认 25）")
+_ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train",
+                 help="训练集目录")
+_ap.add_argument("--out-dir", default=os.path.dirname(os.path.abspath(__file__)),
+                 help="输出目录（默认是本脚本所在目录）")
+_ap.add_argument("--cuda", action="store_true",
+                 help="用 GPU 跑卷积栈（等同 --gpu conv）")
+_ap.add_argument("--cuda-full", action="store_true",
+                 help="全部放 GPU：增强+卷积+全连接+Adam（等同 --gpu full）")
+_ap.add_argument("--gpu", default="none", choices=["none", "conv", "full"],
+                 help="GPU 模式，默认 none")
+_ap.add_argument("--profile", action="store_true", help="统计各阶段耗时")
+_ap.add_argument("--use-aug", action="store_true",
+                 help="启用随机裁剪/亮度/对比度增强（默认关闭：实验证明有害）")
+_ap.add_argument("--patience", type=int, default=6,
+                 help="早停耐心值，设成 999 等于不早停")
+_ap.add_argument("--lr", type=float, default=0.001, help="学习率")
+_ap.add_argument("--conv4", action="store_true",
+                 help="在 conv3 后再加一层 conv4（128->128），做容量对照实验")
+_args, _ = _ap.parse_known_args()
+
+IMG_SIZE = _args.size
+EPOCHS_CFG = _args.epochs
+TRAIN_DIR = _args.train_dir
+OUT_DIR = _args.out_dir
+os.makedirs(OUT_DIR, exist_ok=True)
+MODEL_OUT = os.path.join(OUT_DIR, "butterfly_model_s%d.npz" % IMG_SIZE)
+CURVE_OUT = os.path.join(OUT_DIR, "curves_s%d.png" % IMG_SIZE)
+
+# ==================== GPU 模式 ====================
+# --gpu none : 纯 numpy（默认，评委电脑上也能跑）
+# --gpu conv : 只把卷积栈放 GPU，全连接留在 numpy
+# --gpu full : 增强 + 卷积 + 全连接 + Adam 全部放 GPU（最快）
+# 三种模式的数值结果一致（对拍见 test_cuda.py），可以互相验证。
+_check_gpu = getattr(_args, "gpu", "none")
+_use_gpu_flag = _args.cuda or _args.cuda_full
+if _use_gpu_flag and _args.gpu == "none":
+    _check_gpu = "full" if _args.cuda_full else "conv"
+
+GPU_MODE = "none"
+if _check_gpu != "none":
+    try:
+        import cuda_accel as ca
+        ca.init()
+        GPU_MODE = _check_gpu
+        print("GPU 加速已启用（模式: %s）" % GPU_MODE)
+    except Exception as _e:
+        print("GPU 不可用，回退到 CPU：%s" % _e)
+        GPU_MODE = "none"
+USE_CUDA = (GPU_MODE != "none")     # 兼容旧代码里的判断
+
+# ==================== 功能开关 ====================
+USE_CONV4 = _args.conv4            # 4 层卷积开关（默认 3 层，--conv4 启用第 4 层）
+USE_AUG = _args.use_aug            # 默认关闭；--use-aug 才启用（实验证明裁剪+模糊有害）
+
+# --conv4 目前只在 --gpu full 下实现（GPU 训练器里带第 4 层）；
+# 纯 numpy / conv 模式的前向还是 3 层，混用会算错，所以直接拦住。
+if USE_CONV4 and GPU_MODE != "full":
+    raise SystemExit("--conv4 需要配合 --gpu full 使用（CPU 路径暂未实现第 4 层）")
+
+# ==================== 分阶段计时（--profile）====================
+PROFILE = _args.profile
+_PROF = {}
+
+
+def _tick(name, t0):
+    if PROFILE:
+        _PROF[name] = _PROF.get(name, 0.0) + (time.perf_counter() - t0)
 
 # ==================== 固定随机种子（保证每次跑结果可比） ====================
 #np.random.seed(42)
@@ -211,14 +286,26 @@ def evaluate(bs=128):
         x  = X_val[s:s+bs]
         y_ = y_val[s:s+bs]
 
-        o1, _ = conv_forward(x, conv1_w, conv1_b, 1, 1)
-        p1, _ = maxpool_forward(relu(o1), 2, 2)                 # ← relu
-        o2, _ = conv_forward(p1, conv2_w, conv2_b, 1, 1)
-        p2, _ = maxpool_forward(relu(o2), 2, 2)                 # ← relu
-        o3, _ = conv_forward(p2, conv3_w, conv3_b, 1, 1)
-        p3, _ = maxpool_forward(relu(o3), 2, 2)                 # ← relu
+        if GPU_MODE == "full":
+            prob, _ = trainer.forward(x, augment=False)             # 验证不做增强
+            y_oh = one_hot(y_, len(classes))
+            total_loss += cross_entropy_error(prob, y_oh) * len(y_)
+            ok += (prob.argmax(axis=1) == y_).sum()
+            continue
 
-        gap, _ = global_avg_pool_forward(p3)                    # ← GAP
+        if GPU_MODE == "conv":
+            d_gap, _ = conv_stack_gpu(x)                # 验证不需要反向，缓存会浪费但正确
+            gap = ca.to_host(d_gap, (len(x), FC_IN))
+        else:
+            o1, _ = conv_forward(x, conv1_w, conv1_b, 1, 1)
+            p1, _ = maxpool_forward(relu(o1), 2, 2)                 # ← relu
+            o2, _ = conv_forward(p1, conv2_w, conv2_b, 1, 1)
+            p2, _ = maxpool_forward(relu(o2), 2, 2)                 # ← relu
+            o3, _ = conv_forward(p2, conv3_w, conv3_b, 1, 1)
+            p3, _ = maxpool_forward(relu(o3), 2, 2)                 # ← relu
+
+            gap, _ = global_avg_pool_forward(p3)                    # ← GAP
+
         prob, _ = forward_pass(gap, params)
 
         total_loss += cross_entropy_error(prob, one_hot(y_, len(classes))) * len(y_)
@@ -248,9 +335,9 @@ def predict(img):
         return {}
 
     # ① 预处理 —— 必须和训练时一模一样
-    img = img.convert("RGB").resize((64, 64))
+    img = img.convert("RGB").resize((IMG_SIZE, IMG_SIZE))
     x = np.asarray(img, dtype=np.float32) / 255.0
-    x = x[None, ...]                              # (1, 64, 64, 3)
+    x = x[None, ...]                              # (1, S, S, 3)
 
     # ② 前向（conv → relu → pool，然后 GAP）
     o1, _ = conv_forward(x, conv1_w, conv1_b, 1, 1)
@@ -270,7 +357,7 @@ def predict(img):
 
 
 # ==================== 读图 =====================================================================================================================================================
-root = r"D:\Pythoncode\butterfly\train"
+root = TRAIN_DIR
 
 classes = sorted(d for d in os.listdir(root)
                  if os.path.isdir(os.path.join(root, d)))     # ← 过滤目录
@@ -279,7 +366,7 @@ X, y = [], []
 for idx, name in enumerate(classes):
     folder = os.path.join(root, name)
     for fn in os.listdir(folder):
-        img = Image.open(os.path.join(folder, fn)).convert("RGB").resize((64, 64))
+        img = Image.open(os.path.join(folder, fn)).convert("RGB").resize((IMG_SIZE, IMG_SIZE))
         X.append(np.asarray(img, dtype=np.float32) / 255.0)
         y.append(idx)                  # 这个类别对应的编号
 
@@ -307,6 +394,10 @@ print("训练集:", X_train.shape[0], "  验证集:", X_val.shape[0])
 conv1_w = he_init_conv((3, 3, 3, 32));    conv1_b = np.zeros(32,  dtype=np.float32)
 conv2_w = he_init_conv((3, 3, 32, 64));   conv2_b = np.zeros(64,  dtype=np.float32)
 conv3_w = he_init_conv((3, 3, 64, 128));  conv3_b = np.zeros(128, dtype=np.float32)
+if USE_CONV4:
+    conv4_w = he_init_conv((3, 3, 128, 128)); conv4_b = np.zeros(128, dtype=np.float32)
+else:
+    conv4_w, conv4_b = None, None
 
 # 全局平均池化后，每个通道压成 1 个数 → 输入维度 = 通道数 128
 FC_IN = 128                                        # ← 8192 → 128
@@ -325,6 +416,8 @@ print("FC_IN       :", FC_IN)               # 期望 128
 total_params = (conv1_w.size + conv1_b.size + conv2_w.size + conv2_b.size +
                 conv3_w.size + conv3_b.size +
                 sum(p.size for p in params.values()))
+if USE_CONV4:
+    total_params += conv4_w.size + conv4_b.size
 print(f"总参数量    : {total_params:,}")     # 期望 ≈ 122,660
 
 # ==================== Adam 状态 ====================
@@ -335,54 +428,178 @@ for name_, arr in [('conv1_w', conv1_w), ('conv1_b', conv1_b),
                    ('W1', params['W1']), ('b1', params['b1']),
                    ('W2', params['W2']), ('b2', params['b2'])]:
     opt[name_] = {'m': np.zeros_like(arr), 'v': np.zeros_like(arr)}
+if USE_CONV4:
+    for name_, arr in [('conv4_w', conv4_w), ('conv4_b', conv4_b)]:
+        opt[name_] = {'m': np.zeros_like(arr), 'v': np.zeros_like(arr)}
 
 step = 0
 
+# ==================== GPU 卷积栈（放在权重之后，方便直接引用全局变量）====================
+# ⚠️ 一个容易搞错的等价性：numpy 版是
+#       o3 = conv(...)            # 未激活
+#       r3 = relu(o3)             # 激活后
+#       do3 = dr3 * (o3 > 0)      # 用「未激活」判导
+#    GPU 版为了省显存，把 relu 就地做（o3 变成 relu(o3)），然后用 o3 > 0 判导。
+#    两者等价，因为 relu(z) > 0  <=>  z > 0（z=0 时两边都判 0）。
+def conv_stack_gpu(xb):
+    """GPU 前向：conv→relu→pool 三层 + GAP。返回 (gap 显存句柄, state)"""
+    d_xb = ca.to_dev(xb)
+    d_w1, d_b1 = ca.to_dev(conv1_w), ca.to_dev(conv1_b)
+    d_w2, d_b2 = ca.to_dev(conv2_w), ca.to_dev(conv2_b)
+    d_w3, d_b3 = ca.to_dev(conv3_w), ca.to_dev(conv3_b)
+
+    o1, c1 = ca.conv_forward(d_xb, d_w1, d_b1, 1, 1)
+    ca.relu_(o1)
+    p1, k1 = ca.maxpool_forward(o1, 2, 2)
+
+    o2, c2 = ca.conv_forward(p1, d_w2, d_b2, 1, 1)
+    ca.relu_(o2)
+    p2, k2 = ca.maxpool_forward(o2, 2, 2)
+
+    o3, c3 = ca.conv_forward(p2, d_w3, d_b3, 1, 1)
+    ca.relu_(o3)
+    p3, k3 = ca.maxpool_forward(o3, 2, 2)
+
+    gap, gs = ca.gap_forward(p3)
+    return gap, (o1, c1, k1, o2, c2, k2, o3, c3, k3, gs)
+
+
+def conv_stack_gpu_backward(d_gap_np, state):
+    """GPU 反向：GAP⁻¹ → pool⁻¹ → relu' → conv⁻¹。返回 6 个 numpy 梯度"""
+    o1, c1, k1, o2, c2, k2, o3, c3, k3, gs = state
+    d_dgap = ca.to_dev(d_gap_np)
+
+    dp3 = ca.gap_backward(d_dgap, gs)
+    dr3 = ca.maxpool_backward(dp3, k3)
+    ca.relu_backward_(dr3, o3)
+    dp2, d_w3, d_b3 = ca.conv_backward(dr3, c3)
+
+    dr2 = ca.maxpool_backward(dp2, k2)
+    ca.relu_backward_(dr2, o2)
+    dp1, d_w2, d_b2 = ca.conv_backward(dr2, c2)
+
+    dr1 = ca.maxpool_backward(dp1, k1)
+    ca.relu_backward_(dr1, o1)
+    _, d_w1, d_b1 = ca.conv_backward(dr1, c1)
+    ca.sync()
+
+    return (ca.to_host(d_w1, conv1_w.shape), ca.to_host(d_b1, conv1_b.shape),
+            ca.to_host(d_w2, conv2_w.shape), ca.to_host(d_b2, conv2_b.shape),
+            ca.to_host(d_w3, conv3_w.shape), ca.to_host(d_b3, conv3_b.shape))
+
+
 # ==================== 训练 ====================
-lr         = 0.001
+lr         = _args.lr
 batch_size = 64
-epochs     = 3
-history = {'train_loss': [], 'train_acc': [], 'val_loss': [], 'val_acc': []}
+epochs     = EPOCHS_CFG
+history = {'train_loss': [], 'train_acc': [], 'val_loss': [], 'val_acc': [], 'epoch_sec': []}
 best_acc, best_state = 0.0, None
+T_TRAIN0 = time.time()
+HID = params['W1'].shape[1]        # 隐藏层宽度（128）
+
+# ---------- 全 GPU 训练器（--gpu full 时才创建）----------
+trainer = None
+if GPU_MODE == "full":
+    import gpu_trainer
+    trainer = gpu_trainer.GpuTrainer(
+        conv_shapes=[('conv1_w', conv1_w.shape), ('conv1_b', conv1_b.shape),
+                     ('conv2_w', conv2_w.shape), ('conv2_b', conv2_b.shape),
+                     ('conv3_w', conv3_w.shape), ('conv3_b', conv3_b.shape)]
+                    + ([('conv4_w', conv4_w.shape), ('conv4_b', conv4_b.shape)]
+                       if USE_CONV4 else []),
+        fc_shapes=[('W1', (FC_IN, HID)), ('b1', (1, HID)),
+                   ('W2', (HID, len(classes))), ('b2', (1, len(classes)))],
+        num_classes=len(classes), lr=lr, img_size=IMG_SIZE,
+        fc_in=FC_IN, hid=HID, n_conv=(4 if USE_CONV4 else 3))
+    trainer.push_weights({
+        'conv1_w': conv1_w, 'conv1_b': conv1_b,
+        'conv2_w': conv2_w, 'conv2_b': conv2_b,
+        'conv3_w': conv3_w, 'conv3_b': conv3_b,
+        'conv4_w': conv4_w, 'conv4_b': conv4_b,
+        'W1': params['W1'], 'b1': params['b1'],
+        'W2': params['W2'], 'b2': params['b2'],
+    })
+    _nn = sum(p.size for p in trainer.p.values())
+    print(f"  训练器就绪：{len(trainer.p)} 个参数张量，共 {_nn:,} 个数")
+    print(f"  显存池: {ca.stats()}")
 
 # ---------- 早停配置 ----------
-ES_PATIENCE  = 6        # 连续 6 轮没有实质进步就停止
+ES_PATIENCE  = _args.patience   # 连续 N 轮没进步就停（--patience 可改）
 ES_MIN_DELTA = 0.005    # 容差
 best_loss    = float('inf')   # 历史最低 val_loss
 no_improve   = 0              # 已经连续多少轮没进步
 stopped_epoch = None          # 实际跑到了第几轮
 
 for epoch in range(epochs):
+    T_EPOCH0 = time.time()
+    if epoch == 0:
+        print(f"配置: lr={lr}  增强={'开' if USE_AUG else '关'}  早停耐心={ES_PATIENCE}")
     print(f"开始第{epoch+1}轮")
     perm = rng.permutation(len(X_train))
     total_loss, correct, total = 0.0, 0, 0
 
     for start in range(0, len(X_train), batch_size):
+        _tA = time.perf_counter()
         bidx = perm[start:start + batch_size]
         xb   = X_train[bidx]
         yb   = y_train[bidx]
         B    = len(yb)
+        _tick("1. 取 batch", _tA)
+
+        # ================= 全流程 GPU（增强/卷积/全连接/Adam 都在显卡上）=================
+        if GPU_MODE == "full":
+            _tA = time.perf_counter()
+            prob, gst = trainer.forward(xb, augment=USE_AUG)      # 传未增强的原始图
+            _tick("2+3. GPU 前向(含增强)", _tA)
+
+            _tA = time.perf_counter()
+            y_onehot = one_hot(yb, len(classes))
+            loss = cross_entropy_error(prob, y_onehot)
+            total_loss += loss * B
+            correct    += (prob.argmax(axis=1) == yb).sum()
+            total      += B
+            _tick("4. 损失/统计", _tA)
+
+            _tA = time.perf_counter()
+            trainer.backward_and_step(gst, y_onehot)
+            _tick("5. GPU 反向+Adam", _tA)
+
+            if epoch == 0 and start == 0:
+                print(f"  [自检] prob 行和 {prob.sum(1).mean():.6f}  "
+                      f"loss={loss:.4f}")
+            continue
 
         # ---------- 在线数据增强（只对训练批次做）----------
-        xb = augment_batch(xb)
+        _tA = time.perf_counter()
+        xb = augment_batch(xb) if USE_AUG else xb
+        _tick("2. augment", _tA)
 
-        # ---------- 前向：conv → relu → pool，三层 ----------
-        o1,  c1  = conv_forward(xb, conv1_w, conv1_b, 1, 1)   # (B,64,64,32)
-        r1       = relu(o1)                                    # ← relu
-        p1,  cp1 = maxpool_forward(r1, 2, 2)                   # (B,32,32,32)
+        _tA = time.perf_counter()
+        if GPU_MODE == "conv":
+            # ---------- GPU 前向：卷积栈在显卡上，中间结果不回主机 ----------
+            d_gap, gpu_state = conv_stack_gpu(xb)
+            gap = ca.to_host(d_gap, (B, FC_IN))
+        else:
+            # ---------- 前向：conv → relu → pool，三层 ----------
+            o1,  c1  = conv_forward(xb, conv1_w, conv1_b, 1, 1)   # (B,64,64,32)
+            r1       = relu(o1)                                    # ← relu
+            p1,  cp1 = maxpool_forward(r1, 2, 2)                   # (B,32,32,32)
 
-        o2,  c2  = conv_forward(p1, conv2_w, conv2_b, 1, 1)   # (B,32,32,64)
-        r2       = relu(o2)                                    # ← relu
-        p2,  cp2 = maxpool_forward(r2, 2, 2)                   # (B,16,16,64)
+            o2,  c2  = conv_forward(p1, conv2_w, conv2_b, 1, 1)   # (B,32,32,64)
+            r2       = relu(o2)                                    # ← relu
+            p2,  cp2 = maxpool_forward(r2, 2, 2)                   # (B,16,16,64)
 
-        o3,  c3  = conv_forward(p2, conv3_w, conv3_b, 1, 1)   # (B,16,16,128)
-        r3       = relu(o3)                                    # ← relu
-        p3,  cp3 = maxpool_forward(r3, 2, 2)                   # (B, 8, 8,128)
+            o3,  c3  = conv_forward(p2, conv3_w, conv3_b, 1, 1)   # (B,16,16,128)
+            r3       = relu(o3)                                    # ← relu
+            p3,  cp3 = maxpool_forward(r3, 2, 2)                   # (B, 8, 8,128)
 
-        # ---------- 全局平均池化 ----------
-        gap, p3_shape = global_avg_pool_forward(p3)            # (B,128)  ← GAP
+            # ---------- 全局平均池化 ----------
+            gap, p3_shape = global_avg_pool_forward(p3)            # (B,128)
 
-        # ---------- 全连接 ----------
+        _tick("3. GPU 前向", _tA)
+
+        # ---------- 全连接（始终在 numpy，只占 5% 计算量）----------
+        _tA = time.perf_counter()
         prob, cache = forward_pass(gap, params)
 
         # ---------- 损失 ----------
@@ -391,21 +608,28 @@ for epoch in range(epochs):
 
         # ---------- 全连接反向 ----------
         grads, d_gap = backward_pass(gap, y_onehot, params, cache)
+        _tick("4. 全连接前向+反向", _tA)
 
-        # ---------- 反向：GAP⁻¹ → pool⁻¹ → relu' → conv⁻¹ ----------
-        dp3 = global_avg_pool_backward(d_gap, p3_shape)        # ← GAP 反向
+        _tA = time.perf_counter()
+        if GPU_MODE == "conv":
+            # ---------- GPU 反向 ----------
+            dw1, db1, dw2, db2, dw3, db3 = conv_stack_gpu_backward(d_gap, gpu_state)
+        else:
+            # ---------- 反向：GAP⁻¹ → pool⁻¹ → relu' → conv⁻¹ ----------
+            dp3 = global_avg_pool_backward(d_gap, p3_shape)        # ← GAP 反向
 
-        dr3 = maxpool_backward(dp3, cp3)                       # (B,16,16,128)
-        do3 = dr3 * relu_derivative(o3)                        # ← relu
-        dp2, dw3, db3 = conv_backward(do3, c3)                 # (B,16,16, 64)
+            dr3 = maxpool_backward(dp3, cp3)                       # (B,16,16,128)
+            do3 = dr3 * relu_derivative(o3)                        # ← relu
+            dp2, dw3, db3 = conv_backward(do3, c3)                 # (B,16,16, 64)
 
-        dr2 = maxpool_backward(dp2, cp2)                       # (B,32,32, 64)
-        do2 = dr2 * relu_derivative(o2)                        # ← relu
-        dp1, dw2, db2 = conv_backward(do2, c2)                 # (B,32,32, 32)
+            dr2 = maxpool_backward(dp2, cp2)                       # (B,32,32, 64)
+            do2 = dr2 * relu_derivative(o2)                        # ← relu
+            dp1, dw2, db2 = conv_backward(do2, c2)                 # (B,32,32, 32)
 
-        dr1 = maxpool_backward(dp1, cp1)                       # (B,64,64, 32)
-        do1 = dr1 * relu_derivative(o1)                        # ← relu
-        _,   dw1, db1 = conv_backward(do1, c1)
+            dr1 = maxpool_backward(dp1, cp1)                       # (B,64,64, 32)
+            do1 = dr1 * relu_derivative(o1)                        # ← relu
+            _,   dw1, db1 = conv_backward(do1, c1)
+        _tick("5. GPU 反向", _tA)
 
         # ---------- 健康检查（第 1 轮第 1 批，确认后可以删） ----------
         if epoch == 0 and start == 0:
@@ -416,12 +640,14 @@ for epoch in range(epochs):
                   f"|dw1|max {np.abs(dw1).max():.2e}")
 
         # ---------- 更新（Adam） ----------
+        _tA = time.perf_counter()
         step += 1
         conv1_w      -= adam('conv1_w', dw1);      conv1_b      -= adam('conv1_b', db1)
         conv2_w      -= adam('conv2_w', dw2);      conv2_b      -= adam('conv2_b', db2)
         conv3_w      -= adam('conv3_w', dw3);      conv3_b      -= adam('conv3_b', db3)
         params['W1'] -= adam('W1', grads['W1']);   params['b1'] -= adam('b1', grads['b1'])
         params['W2'] -= adam('W2', grads['W2']);   params['b2'] -= adam('b2', grads['b2'])
+        _tick("6. Adam 更新", _tA)
 
         # ---------- 统计 ----------
         total_loss += loss * B
@@ -431,6 +657,28 @@ for epoch in range(epochs):
     # ---------- 算平均数 ----------
     train_loss = total_loss / total
     train_acc  = correct / total
+
+    # ---------- 全 GPU 模式：把权重从显存拉回主机 ----------
+    # 后面的 best_state 快照和 npz 保存都需要 numpy 副本，所以每轮结束同步一次。
+    if GPU_MODE == "full":
+        _w = trainer.pull_weights()
+        conv1_w = _w['conv1_w']; conv1_b = _w['conv1_b']
+        conv2_w = _w['conv2_w']; conv2_b = _w['conv2_b']
+        conv3_w = _w['conv3_w']; conv3_b = _w['conv3_b']
+        if USE_CONV4:
+            conv4_w = _w['conv4_w']; conv4_b = _w['conv4_b']
+        params['W1'] = _w['W1']; params['b1'] = _w['b1']
+        params['W2'] = _w['W2']; params['b2'] = _w['b2']
+
+    if PROFILE:
+        _nb = (len(X_train) + batch_size - 1) // batch_size
+        print("    [剖析] 每 batch 耗时：")
+        _sum = 0.0
+        for _k in sorted(_PROF.keys()):
+            _v = _PROF[_k] / _nb / (epoch + 1) * 1000
+            _sum += _v
+            print(f"      {_k:22s} {_v:8.2f} ms")
+        print(f"      {'合计(不含评估)':22s} {_sum:8.2f} ms")
 
     # ---------- 验证 ----------
     val_acc, val_loss = evaluate()
@@ -448,12 +696,17 @@ for epoch in range(epochs):
             'conv1_w': conv1_w.copy(), 'conv1_b': conv1_b.copy(),
             'conv2_w': conv2_w.copy(), 'conv2_b': conv2_b.copy(),
             'conv3_w': conv3_w.copy(), 'conv3_b': conv3_b.copy(),
+            'conv4_w': (conv4_w.copy() if USE_CONV4 else None),
+            'conv4_b': (conv4_b.copy() if USE_CONV4 else None),
             'params': {k: v.copy() for k, v in params.items()},
         }
 
+    ep_sec = time.time() - T_EPOCH0
+    history['epoch_sec'].append(ep_sec)
     print(f"epoch {epoch + 1:2d}/{epochs}  "
           f"train_loss={train_loss:.4f}  train_acc={train_acc:.4f}  "
-          f"val_loss={val_loss:.4f}  val_acc={val_acc:.4f}")
+          f"val_loss={val_loss:.4f}  val_acc={val_acc:.4f}  "
+          f"耗时={ep_sec:.1f}s")
 
     # ---------- 早停判定 ----------
     # 只有当 val_loss 低于「历史最低 × (1 - 容差)」时，才算真的进步
@@ -479,23 +732,32 @@ if stopped_epoch is None:
 
 print(f"\n实际训练 {stopped_epoch} 轮（原计划 {epochs} 轮，"
       f"{'提前停止，省下 ' + str(epochs - stopped_epoch) + ' 轮' if stopped_epoch < epochs else '跑满全程'}）")
+_total = time.time() - T_TRAIN0
+_ne = max(len(history["epoch_sec"]), 1)
+print(f"训练总耗时 = {_total:.1f} 秒（{_ne} 轮，平均 {_total/_ne:.1f} 秒/轮）")
 print(f"最佳 val_acc = {best_acc:.4f}")
 
 # ==================== 恢复最好的权重 ====================
 conv1_w = best_state['conv1_w'];  conv1_b = best_state['conv1_b']
 conv2_w = best_state['conv2_w'];  conv2_b = best_state['conv2_b']
 conv3_w = best_state['conv3_w'];  conv3_b = best_state['conv3_b']
+conv4_w = best_state['conv4_w'];  conv4_b = best_state['conv4_b']
 params  = best_state['params']
 
 # ==================== 保存模型 ====================
-np.savez(r"D:\Pythoncode\butterfly_model.npz",
-         conv1_w=best_state['conv1_w'], conv1_b=best_state['conv1_b'],
-         conv2_w=best_state['conv2_w'], conv2_b=best_state['conv2_b'],
-         conv3_w=best_state['conv3_w'], conv3_b=best_state['conv3_b'],
-         W1=best_state['params']['W1'], b1=best_state['params']['b1'],
-         W2=best_state['params']['W2'], b2=best_state['params']['b2'])
+# n_conv 一起存进去，评测脚本靠它判断该用 3 层还是 4 层卷积
+_ckpt = dict(conv1_w=best_state['conv1_w'], conv1_b=best_state['conv1_b'],
+             conv2_w=best_state['conv2_w'], conv2_b=best_state['conv2_b'],
+             conv3_w=best_state['conv3_w'], conv3_b=best_state['conv3_b'],
+             W1=best_state['params']['W1'], b1=best_state['params']['b1'],
+             W2=best_state['params']['W2'], b2=best_state['params']['b2'],
+             n_conv=np.array(4 if USE_CONV4 else 3))
+if USE_CONV4:
+    _ckpt['conv4_w'] = best_state['conv4_w']
+    _ckpt['conv4_b'] = best_state['conv4_b']
+np.savez(MODEL_OUT, **_ckpt)
 
-print("模型已保存为 butterfly_model.npz")
+print("模型已保存为 " + MODEL_OUT)
 
 # ==================== 绘制曲线图 ====================
 n_done = len(history['train_loss'])
@@ -516,5 +778,5 @@ plt.axvline(x=stopped_epoch, color='gray', linestyle='--', linewidth=1)
 plt.xlabel('epoch'); plt.ylabel('accuracy'); plt.title('Accuracy')
 plt.legend()
 
-plt.savefig(r"D:\Pythoncode\butterfly\curves.png", dpi=150)
+plt.savefig(CURVE_OUT, dpi=150)
 plt.show()
