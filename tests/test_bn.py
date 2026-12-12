@@ -21,7 +21,7 @@ except Exception:
 import time
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 父目录（模块都在根目录）
 sys.path.insert(0, HERE)
 
 import resnet14 as R

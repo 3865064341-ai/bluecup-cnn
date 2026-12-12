@@ -29,6 +29,8 @@ except Exception:
     pass
 import time
 import argparse
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 父目录（模块都在根目录）
 import numpy as np
 from PIL import Image
 

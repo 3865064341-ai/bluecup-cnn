@@ -19,7 +19,7 @@ import time
 import numpy as np
 from PIL import Image
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 父目录
 sys.path.insert(0, HERE)
 import extra_test as E
 
