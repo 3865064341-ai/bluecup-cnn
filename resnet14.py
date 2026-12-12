@@ -31,6 +31,14 @@
    训练时用当前 batch 的均值/方差，同时把统计量混进滑动平均；
    推理时必须改用滑动平均，否则训练/推理结果对不上，而且**不报错**。
 """
+# 让输出在任何控制台都不崩（cmd.exe 是 GBK，遇到 ✓ ✅ 这类字符会抛
+# UnicodeEncodeError 直接中断程序）。errors="replace" 表示编码不了的字符显示成 ?。
+import sys as _sys
+try:
+    _sys.stdout.reconfigure(errors="replace")
+    _sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
 import numpy as np
 
 F32 = np.float32

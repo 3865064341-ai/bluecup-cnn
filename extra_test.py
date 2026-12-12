@@ -1,33 +1,56 @@
 # -*- coding: utf-8 -*-
 """独立评测脚本（基础第 7 条）
 
+直接运行即可，默认就是最终模型（ResNet-14 @128 + TTA，测试集 91.80%）：
+
 python extra_test.py
-python extra_test.py --size 128 --model D:\Pythoncode\butterfly_model_s128.npz
-python extra_test.py --demo                     启动演示界面
+
+启动演示界面：
+
+python extra_test.py --demo
+
+需要换模型或做对比实验时，再覆盖默认值：
+
+python extra_test.py --size 64 --model butterfly_model_s64.npz     评测旧的 3 层模型
+python extra_test.py --size 128 --model resnet14_s128.npz --no-tta 关掉测试时增强
 
 test 目录要求 test/类别名/*.jpg
 """
 import os
 import csv
 import sys
+# 让输出在任何控制台都不崩（cmd.exe 是 GBK，遇到 ✓ ✅ 这类字符会抛
+# UnicodeEncodeError 直接中断程序）。errors="replace" 表示编码不了的字符显示成 ?。
+import sys as _sys
+try:
+    _sys.stdout.reconfigure(errors="replace")
+    _sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
 import time
 import argparse
 import numpy as np
 from PIL import Image
 
 _ap = argparse.ArgumentParser()
-_ap.add_argument("--size", type=int, default=64, help="输入分辨率，必须和训练时一致")
-_ap.add_argument("--model", default=None, help="模型文件路径")
-_ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train")
-_ap.add_argument("--test-dir", default=r"D:\Pythoncode\butterfly\test")
-_ap.add_argument("--out-dir", default=r"D:\Pythoncode\eval_out")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+_ap.add_argument("--size", type=int, default=128,
+                 help="输入分辨率，必须和训练时一致（默认 128，对应最终模型）")
+_ap.add_argument("--model",
+                 default=os.path.join(_HERE, "resnet14_s128.npz"),
+                 help="模型文件路径（默认用 ResNet-14 最终模型）")
+_ap.add_argument("--train-dir", default=os.path.join(_HERE, "butterfly", "train"),
+                 help="训练集目录，只用来读类别名以确定顺序")
+_ap.add_argument("--test-dir", default=os.path.join(_HERE, "butterfly", "test"))
+_ap.add_argument("--out-dir", default=os.path.join(_HERE, "eval_out"))
 _ap.add_argument("--demo", action="store_true", help="启动 gradio 演示界面")
-_ap.add_argument("--tta", action="store_true",
-                 help="测试时增强：原图+水平翻转各算一次后取平均（推理时间翻倍）")
+_ap.add_argument("--tta", action=argparse.BooleanOptionalAction, default=True,
+                 help="测试时增强：原图+水平翻转各算一次取平均（默认开，用 --no-tta 关闭）")
 _args, _ = _ap.parse_known_args()   # 宽容模式：被 robust_test 等脚本 import 时忽略多余参数
 
 IMG_SIZE   = _args.size
-MODEL_PATH = _args.model or r"D:\Pythoncode\butterfly_model_s%d.npz" % IMG_SIZE
+MODEL_PATH = _args.model
 TRAIN_ROOT = _args.train_dir
 TEST_ROOT  = _args.test_dir
 OUT_DIR    = _args.out_dir
@@ -118,7 +141,7 @@ def forward_prob(x, W):
     """按架构分派，返回 (N, n_class) 的概率。"""
     if model_arch(W) == 'resnet14':
         import resnet14 as R
-        logits, _ = R.resnet_forward(x, W, training=False)   # ⚠️ 必须是推理模式
+        logits, _ = R.resnet_forward(x, W, training=False)   # [注意] 必须是推理模式
         z = logits - logits.max(axis=1, keepdims=True)
         e = np.exp(z)
         return e / e.sum(axis=1, keepdims=True)
@@ -192,7 +215,7 @@ def load_test_set(classes):
         if not os.path.isdir(folder):
             continue
         if name not in cls2idx:
-            print(f"  ⚠️ 跳过未知类别目录: {name}")
+            print(f"  [注意] 跳过未知类别目录: {name}")
             continue
         for fn in sorted(os.listdir(folder)):
             if os.path.splitext(fn)[1].lower() in IMG_EXTS:
@@ -282,7 +305,7 @@ def main():
     print(f"逐张预测结果（共 {n} 张）")
     print("=" * 78)
     for i in range(n):
-        mark = "✓" if y_pred[i] == y_true[i] else "✗"
+        mark = "[OK]" if y_pred[i] == y_true[i] else "[X] "
         print(f"[{i + 1:4d}/{n}] {mark}  {os.path.basename(paths[i]):32s} "
               f"预测={classes[y_pred[i]]:26s} "
               f"置信度={prob[i, y_pred[i]]:.4f}   "
@@ -310,7 +333,7 @@ def main():
     save_outputs(cm, prob, paths, y_true, y_pred, classes, top1)
 
     print(f"\n总耗时: {time.time() - t0:.1f} 秒")
-    print("\n评测完成 ✅   （test 只推理这一次，不要再据此调参）")
+    print("\n评测完成    （test 只推理这一次，不要再据此调参）")
 
 
 # ==================== 演示界面（基础第 6 条）====================
@@ -343,6 +366,7 @@ def launch_demo():
 
 
 if __name__ == "__main__":
+    print("=" * 78)
     print(f"输入分辨率: {IMG_SIZE}x{IMG_SIZE}")
     print(f"模型文件  : {MODEL_PATH}")
     try:
@@ -354,7 +378,21 @@ if __name__ == "__main__":
     except Exception as _e:
         print(f"网络结构  : 加载失败（{_e}）")
     print(f"测试时增强: {'开' if _args.tta else '关'}")
+    if not os.path.isfile(MODEL_PATH):
+        print()
+        print("!" * 78)
+        print(f"!! 错误：模型文件不存在 {MODEL_PATH}")
+        print("!!       请确认模型文件和本脚本在同一目录，或用 --model 指定路径")
+        print("!" * 78)
+    print("=" * 78)
+    print()
+
     if _args.demo:
         launch_demo()
     else:
         main()
+        print()
+        print("=" * 78)
+        print(f"本次配置: size={IMG_SIZE}  model={os.path.basename(MODEL_PATH)}  "
+              f"tta={'开' if _args.tta else '关'}")
+        print("=" * 78)

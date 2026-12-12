@@ -13,6 +13,14 @@ python train_resnet.py --size 128 --epochs 60 --lr 0.001
 """
 import os
 import sys
+# 让输出在任何控制台都不崩（cmd.exe 是 GBK，遇到 ✓ ✅ 这类字符会抛
+# UnicodeEncodeError 直接中断程序）。errors="replace" 表示编码不了的字符显示成 ?。
+import sys as _sys
+try:
+    _sys.stdout.reconfigure(errors="replace")
+    _sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
 import time
 import argparse
 import numpy as np
