@@ -34,6 +34,40 @@ os.makedirs(OUT_DIR, exist_ok=True)
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 
 
+def _setup_cjk_font():
+    """让 matplotlib 能显示中文。
+
+    matplotlib 默认字体不含中文字形，中文会显示成方块（豆腐块）。
+    这里不是只看字体名字，而是真的检查字体文件里有没有「混」字的字形 ——
+    有些系统（比如 AutoDL 容器）字体列表里有名字像中文的字体，但实际没有中文字形。
+    一个可用字体都找不到就返回 False，调用方改用英文标签。
+    """
+    from matplotlib import font_manager as fm
+    from matplotlib.ft2font import FT2Font
+
+    have = {f.name for f in fm.fontManager.ttflist}
+    for name in ('Microsoft YaHei', 'SimHei', 'Noto Sans CJK SC',
+                 'Noto Sans SC', 'WenQuanYi Zen Hei', 'WenQuanYi Micro Hei',
+                 'Source Han Sans SC', 'PingFang SC', 'Heiti SC'):
+        if name not in have:
+            continue
+        try:
+            path = fm.findfont(name, fallback_to_default=False)
+            if FT2Font(path).get_char_index(ord('混')) == 0:    # 0 = 没有这个字形
+                continue
+            plt.rcParams['font.sans-serif'] = [name]
+            plt.rcParams['axes.unicode_minus'] = False
+            return True
+        except Exception:
+            continue
+    return False
+
+
+HAS_CJK = _setup_cjk_font()
+if not HAS_CJK:
+    print("[注意] 系统里没找到中文字体，混淆矩阵图的中文标签会换成英文")
+
+
 # ============================================================================
 #  二、读模型，并且认出它是一代还是二代
 # ============================================================================
@@ -216,8 +250,10 @@ def main():
     png = os.path.join(OUT_DIR, "confusion_matrix.png")
     fig, ax = plt.subplots(figsize=(11, 10))
     im = ax.imshow(cm, cmap="Blues")
-    ax.set_xlabel("预测类别"); ax.set_ylabel("真实类别")
-    ax.set_title(f"混淆矩阵   Top-1 = {acc:.2%}")
+    ax.set_xlabel("预测类别" if HAS_CJK else "Predicted")
+    ax.set_ylabel("真实类别" if HAS_CJK else "True")
+    ax.set_title(("混淆矩阵" if HAS_CJK else "Confusion Matrix") +
+                 f"   Top-1 = {acc:.2%}")
     fig.colorbar(im, ax=ax, fraction=0.046)
     plt.tight_layout()
     plt.savefig(png, dpi=130)
