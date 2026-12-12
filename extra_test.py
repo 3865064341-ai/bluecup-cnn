@@ -114,18 +114,29 @@ def forward_all(x, W):
     return e / e.sum(axis=1, keepdims=True)
 
 
+def forward_prob(x, W):
+    """按架构分派，返回 (N, n_class) 的概率。"""
+    if model_arch(W) == 'resnet14':
+        import resnet14 as R
+        logits, _ = R.resnet_forward(x, W, training=False)   # ⚠️ 必须是推理模式
+        z = logits - logits.max(axis=1, keepdims=True)
+        e = np.exp(z)
+        return e / e.sum(axis=1, keepdims=True)
+    return forward_all(x, W)
+
+
 def predict_probs(x, W, tta=False):
     """预测概率。tta=True 时把「原图」和「水平翻转图」的概率取平均。
 
     为什么有效：卷积对翻转后的输入会给出不同的（但都合理的）判断，
     平均后能压低单次判断的偶然性。代价是推理时间翻倍。
     """
-    p = forward_all(x, W)
+    p = forward_prob(x, W)
     if not tta:
         return p
     # 轴 2 是宽度方向。翻转后要保证内存连续，否则 im2col 的跨步视图会出错
     x_flip = np.ascontiguousarray(x[:, :, ::-1, :])
-    p_flip = forward_all(x_flip, W)
+    p_flip = forward_prob(x_flip, W)
     return 0.5 * (p + p_flip)
 
 
@@ -143,13 +154,32 @@ def load_model():
         raise FileNotFoundError(f"找不到模型文件: {MODEL_PATH}")
     d = np.load(MODEL_PATH)
     W = {k: d[k].astype(np.float32) for k in d.files}
-    if 'conv3_w' not in W:
-        raise KeyError("模型里没有 conv3_w —— 这是两层版本的旧模型")
-    if W['W1'].shape[0] != FC_IN:
+
+    # ---- 判断是哪种架构 ----
+    # ResNet-14 的参数是 stem_w / s1b1_w1 / BN 的 g,be,rm,rv
+    # 4 层卷积是 conv1_w..conv4_w / W1 / b1
+    if 'stem_w' in W and 'fc_w' in W:
+        arch = 'resnet14'
+    elif 'conv3_w' in W:
+        arch = 'conv'
+        if W.get('n_conv', 3) == 4 and 'conv4_w' not in W:
+            raise KeyError("模型标了 n_conv=4 但没有 conv4_w")
+    else:
+        raise KeyError("认不出模型结构：既没有 stem_w（ResNet）也没有 conv3_w（普通卷积）")
+
+    if arch == 'conv' and W['W1'].shape[0] != FC_IN:
         raise ValueError(f"W1 形状 {W['W1'].shape}，期望首维 {FC_IN} —— 这是展平版本的旧模型")
+
     classes = load_classes()
-    _CACHE.update(path=MODEL_PATH, W=W, classes=classes)
+    _CACHE.update(path=MODEL_PATH, W=W, classes=classes, arch=arch)
     return W, classes
+
+
+def model_arch(W=None):
+    """返回 'conv' 或 'resnet14'"""
+    if W is None:
+        W, _ = load_model()
+    return 'resnet14' if ('stem_w' in W and 'fc_w' in W) else 'conv'
 
 
 def load_test_set(classes):
@@ -315,6 +345,14 @@ def launch_demo():
 if __name__ == "__main__":
     print(f"输入分辨率: {IMG_SIZE}x{IMG_SIZE}")
     print(f"模型文件  : {MODEL_PATH}")
+    try:
+        _W, _ = load_model()
+        _a = model_arch(_W)
+        _name = 'ResNet-14（13 卷积 + 残差 + BN）' if _a == 'resnet14' else \
+                f"{int(_W.get('n_conv', 3))} 层卷积"
+        print(f"网络结构  : {_name}")
+    except Exception as _e:
+        print(f"网络结构  : 加载失败（{_e}）")
     print(f"测试时增强: {'开' if _args.tta else '关'}")
     if _args.demo:
         launch_demo()

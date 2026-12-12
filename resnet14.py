@@ -141,6 +141,23 @@ def _zeros(n):
     return d
 
 
+def layer_plan(base):
+    """返回 [(块名, 输入通道, 输出通道, stride, 是否需要 shortcut), ...]
+    stride 由网络结构决定，不能存在权重文件里 —— GPU 版就没存，两边要一致。"""
+    plan = []
+    cin = base
+    for si in range(3):
+        cout = base * (2 ** si)
+        stride = 1 if si == 0 else 2
+        for bi in range(2):
+            ci = cin if bi == 0 else cout
+            st = stride if bi == 0 else 1
+            need_s = (bi == 0) and (ci != cout or st != 1)
+            plan.append((f's{si+1}b{bi+1}', ci, cout, st, need_s))
+        cin = cout
+    return plan
+
+
 def he_conv(shape):
     KH, KW, C, F = shape
     return (np.random.randn(*shape) * np.sqrt(2.0 / (KH * KW * C))).astype(F32)
@@ -177,7 +194,6 @@ def init_params(n_class=100, base=16):
             P[p + '_be2'] = np.zeros(cout, F32)
             P[p + '_rm2'] = np.zeros(cout, F32)
             P[p + '_rv2'] = np.ones(cout, F32)
-            P[p + '_stride'] = np.array(st)
             if bi == 0 and (ci != cout or st != 1):
                 # shortcut 的 1×1 卷积（只做通道/分辨率对齐，不加 BN 更简单也更稳）
                 P[p + '_ws'] = he_conv((1, 1, ci, cout))
@@ -194,9 +210,8 @@ def init_params(n_class=100, base=16):
 # ============================================================================
 #  残差块
 # ============================================================================
-def block_forward(x, P, p, training):
-    """x: (N,H,W,C) -> y（已加残差）与 cache"""
-    st = int(P[p + '_stride'])
+def block_forward(x, P, p, training, st=1):
+    """x: (N,H,W,C) -> y（已加残差）与 cache。st 是第一个卷积的 stride"""
     c1, cache1 = conv_forward(x, P[p + '_w1'], _zeros(P[p + '_w1'].shape[-1]), st, 1)
     n1, bnc1 = bn_forward(c1, P[p + '_g1'], P[p + '_be1'],
                           P[p + '_rm1'], P[p + '_rv1'], training)
@@ -249,14 +264,13 @@ def resnet_forward(x, P, training):
                         P['stem_rm'], P['stem_rv'], training)
     h = relu(n)
 
+    base = P['stem_w'].shape[-1]
     caches = [('stem', dict(cache=cstem, bnc=bnc, out=h))]
-    for si in range(3):
-        for bi in range(2):
-            p = f's{si+1}b{bi+1}'
-            h, bc = block_forward(h, P, p, training)
-            h = relu(h)
-            bc['pre'] = h
-            caches.append((p, bc))
+    for name, ci, co, st, need_s in layer_plan(base):
+        h, bc = block_forward(h, P, name, training, st)
+        h = relu(h)
+        bc['pre'] = h
+        caches.append((name, bc))
 
     gap = global_avg_pool(h)
     logits = gap @ P['fc_w'] + P['fc_b']
