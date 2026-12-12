@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 # ============================================================================
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
-MODEL_PATH = os.path.join(_HERE, "resnet14_s128.npz")          # 用哪个模型
+MODEL_PATH = os.path.join(_HERE, "models", "resnet14_s128.npz")   # 用哪个模型
 TEST_DIR   = os.path.join(_HERE, "butterfly", "test")          # 用哪份数据
 TRAIN_DIR  = os.path.join(_HERE, "butterfly", "train")         # 只用来读类别名
 OUT_DIR    = os.path.join(_HERE, "eval_out")                   # 结果输出到哪

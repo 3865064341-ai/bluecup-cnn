@@ -56,7 +56,8 @@ TRAIN_DIR = _args.train_dir
 OUT_DIR   = _args.out_dir
 os.makedirs(OUT_DIR, exist_ok=True)
 
-MODEL_OUT = os.path.join(OUT_DIR, "conv4_laptop_s%d.npz" % SIZE)
+os.makedirs(os.path.join(OUT_DIR, "models"), exist_ok=True)
+MODEL_OUT = os.path.join(OUT_DIR, "models", "conv4_laptop_s%d.npz" % SIZE)
 CURVE_OUT = os.path.join(OUT_DIR, "curves_laptop_s%d.png" % SIZE)
 
 # ============================================================================

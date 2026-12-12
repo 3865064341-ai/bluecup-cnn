@@ -40,7 +40,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ap.add_argument("--size", type=int, default=128,
                  help="输入分辨率，必须和训练时一致（默认 128，对应最终模型）")
 _ap.add_argument("--model",
-                 default=os.path.join(_HERE, "resnet14_s128.npz"),
+                 default=os.path.join(_HERE, "models", "resnet14_s128.npz"),
                  help="模型文件路径（默认用 ResNet-14 最终模型）")
 _ap.add_argument("--train-dir", default=os.path.join(_HERE, "butterfly", "train"),
                  help="训练集目录，只用来读类别名以确定顺序")

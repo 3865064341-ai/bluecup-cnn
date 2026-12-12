@@ -70,7 +70,8 @@ TRAIN_DIR = _args.train_dir
 OUT_DIR   = _args.out_dir
 os.makedirs(OUT_DIR, exist_ok=True)
 
-MODEL_OUT = os.path.join(OUT_DIR, "resnet14_s%d.npz" % SIZE)
+os.makedirs(os.path.join(OUT_DIR, "models"), exist_ok=True)
+MODEL_OUT = os.path.join(OUT_DIR, "models", "resnet14_s%d.npz" % SIZE)
 CURVE_OUT = os.path.join(OUT_DIR, "resnet14_curves_s%d.png" % SIZE)
 
 
