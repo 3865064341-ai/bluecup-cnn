@@ -1,28 +1,19 @@
-# -*- coding: utf-8 -*-
-"""蝴蝶分类 —— 独立评测脚本（基础第 7 条）
-
-直接加载训练好的模型，不重新训练。读入测试集图片，逐张输出预测类别，
-最后打印准确率和混淆矩阵。
-
-    python test.py
-
-要换模型或数据，改下面「一、可调参数」里的常量就行。
-"""
 import os
 import csv
 import time
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 # ============================================================================
-#  一、可调参数 —— 答辩时改这里
+#  一、可调参数
 # ============================================================================
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
-MODEL_PATH = os.path.join(_HERE, "models", "resnet14_s128.npz")   # 用哪个模型
+MODEL_PATH = os.path.join(_HERE, "models", "butterfly_model_s128_best25.npz")   # 用哪个模型
 TEST_DIR   = os.path.join(_HERE, "butterfly", "test")          # 用哪份数据
 TRAIN_DIR  = os.path.join(_HERE, "butterfly", "train")         # 只用来读类别名
 OUT_DIR    = os.path.join(_HERE, "eval_out")                   # 结果输出到哪
@@ -31,7 +22,7 @@ USE_TTA    = True                                              # 原图+水平�
 BATCH      = 128
 
 os.makedirs(OUT_DIR, exist_ok=True)
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+IMG_EXTS = ".jpg"
 
 
 # ============================================================================
@@ -64,13 +55,14 @@ def conv_forward(x, w, b, stride=1, pad=1):
     xp = np.pad(x, ((0, 0), (pad, pad), (pad, pad), (0, 0))) if pad > 0 else x
     OH = (H + 2 * pad - KH) // stride + 1
     OW = (W + 2 * pad - KW) // stride + 1
-    cols = np.empty((N * OH * OW, KH * KW * C), dtype=np.float32)
-    k = 0
-    for i in range(OH):
-        for j in range(OW):
-            patch = xp[:, i*stride:i*stride+KH, j*stride:j*stride+KW, :]
-            cols[k:k+N] = patch.reshape(N, -1)
-            k += N
+
+    # im2col：把每个感受野摊成一行。注意顺序必须是 [n, i, j]，
+    # 才和最后 reshape(N, OH, OW, F) 对得上。
+    win = sliding_window_view(xp, (KH, KW), axis=(1, 2))
+    win = win[:, ::stride, ::stride, :, :, :][:, :OH, :OW]
+    cols = np.ascontiguousarray(win.transpose(0, 1, 2, 4, 5, 3))
+    cols = cols.reshape(N * OH * OW, KH * KW * C)
+
     out = cols @ w.reshape(KH * KW * C, F) + b
     return out.reshape(N, OH, OW, F)
 
@@ -82,7 +74,6 @@ def maxpool_forward(x, size=2):
 
 
 def conv_stack_forward(x, W):
-    """一代：4 层卷积，每层跟着 ReLU + 池化，最后全局平均池化"""
     n = int(W.get('n_conv', 4))
     for i in range(1, n + 1):
         x = np.maximum(0, conv_forward(x, W[f'conv{i}_w'], W[f'conv{i}_b']))

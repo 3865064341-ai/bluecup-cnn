@@ -40,9 +40,9 @@ _ap.add_argument("--lr", type=float, default=0.001,
 _ap.add_argument("--batch", type=int, default=64,
                  help="每批多少张图")
 _ap.add_argument("--patience", type=int, default=6,
-                 help="连续多少轮 val_loss 没进步就早停（999 = 不早停）")
+                 help="连续多少轮 val_loss 没进步就早停")
 _ap.add_argument("--demo-per-class", type=int, default=0,
-                 help="每类只用 N 张图（0 = 全部）。答辩演示时设成 5，一轮只要几秒")
+                 help="每类只用 N 张图（0 = 全部）。")
 _ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train")
 _ap.add_argument("--out-dir", default=os.path.dirname(os.path.abspath(__file__)))
 _args = _ap.parse_args()
@@ -64,11 +64,6 @@ CURVE_OUT = os.path.join(OUT_DIR, "curves_laptop_s%d.png" % SIZE)
 #  二、卷积与池化（手写）
 # ============================================================================
 def conv_forward(x, w, b, stride=1, pad=1):
-    """卷积前向。x:(N,H,W,C)  w:(KH,KW,C,F)  ->  out:(N,OH,OW,F)
-
-    做法叫 im2col：把每个感受野摊成一行，凑成一个矩阵 cols，
-    然后一次矩阵乘法把全部位置一起算完。这是纯 numpy 能快起来的关键。
-    """
     N, H, W, C = x.shape
     KH, KW, Cw, F = w.shape
     xp = np.pad(x, ((0, 0), (pad, pad), (pad, pad), (0, 0))) if pad > 0 else x
@@ -86,7 +81,6 @@ def conv_forward(x, w, b, stride=1, pad=1):
 
 
 def conv_backward(dout, cache):
-    """卷积反向 -> (dx, dw, db)"""
     xp_shape, cols, w, stride, pad, x_shape = cache
     N, OH, OW, F = dout.shape
     KH, KW, C, _ = w.shape
@@ -107,7 +101,6 @@ def conv_backward(dout, cache):
 
 
 def maxpool_forward(x, size=2, stride=2):
-    """最大池化。返回 (输出, mask)，mask 记住最大值在哪，反向要用"""
     N, H, W, C = x.shape
     OH = (H - size) // stride + 1
     OW = (W - size) // stride + 1
@@ -118,7 +111,6 @@ def maxpool_forward(x, size=2, stride=2):
 
 
 def maxpool_backward(dout, cache):
-    """最大池化反向：梯度只传回当初最大的那个位置"""
     mask, size, stride, x_shape = cache
     N, OH, OW, C = dout.shape
     H, W = x_shape[1], x_shape[2]
@@ -128,7 +120,6 @@ def maxpool_backward(dout, cache):
 
 
 def global_avg_pool_forward(x):
-    """全局平均池化：每个通道求平均，把 (N,H,W,C) 压成 (N,C)"""
     return x.mean(axis=(1, 2)), x.shape
 
 
@@ -160,7 +151,6 @@ def cross_entropy(prob, y_onehot):
 
 
 def he_init(shape):
-    """He 初始化：标准差 sqrt(2/fan_in)，让每层输出的方差保持稳定"""
     fan_in = shape[0] if len(shape) == 2 else shape[0] * shape[1] * shape[2]
     return (np.random.randn(*shape) * np.sqrt(2.0 / fan_in)).astype(np.float32)
 
@@ -169,7 +159,6 @@ def he_init(shape):
 #  四、全连接层
 # ============================================================================
 def fc_forward(x, P):
-    """x:(N,128) -> prob:(N,100)"""
     z1 = x @ P['W1'] + P['b1']
     a1 = relu(z1)
     prob = softmax(a1 @ P['W2'] + P['b2'])
@@ -177,7 +166,6 @@ def fc_forward(x, P):
 
 
 def fc_backward(y_onehot, P, cache):
-    """-> (梯度字典, 对输入的梯度 d_x)"""
     m = cache['x'].shape[0]
     dz2 = (cache['prob'] - y_onehot) / m
     g = {'W2': cache['a1'].T @ dz2,
@@ -197,7 +185,6 @@ opt = {}
 
 
 def adam(name, grad):
-    """Adam 更新量。step 必须在使用前加 1，否则偏差修正会用错轮次"""
     o = opt[name]
     o['m'] = 0.9 * o['m'] + 0.1 * grad
     o['v'] = 0.999 * o['v'] + 0.001 * grad * grad
