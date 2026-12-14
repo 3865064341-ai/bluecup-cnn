@@ -240,8 +240,14 @@ best_loss, no_improve = float('inf'), 0
 perm_rng = np.random.RandomState(0)
 T0 = time.time()
 
+mile1 = int(EPOCHS * 0.6)
+mile2 = int(EPOCHS * 0.85)
+
 for epoch in range(EPOCHS):
     te = time.time()
+    if epoch in (mile1, mile2):
+        LR *= 0.2
+        print(f"  >>> 第{epoch+1}轮：学习率降到 {LR:.6f}")
     perm = perm_rng.permutation(len(y_train))
     tot_loss, ok, total = 0.0, 0, 0
 

@@ -1,17 +1,6 @@
 # -*- coding: utf-8 -*-
-"""BatchNorm 的 GPU 实现 vs numpy 实现对拍
-
-python test_bn.py
-
-覆盖：
-  ① 训练模式前向（输出、xhat、滑动平均更新）
-  ② 推理模式前向（用滑动平均）
-  ③ 反向（dx、dgamma、dbeta）
-"""
 import os
 import sys
-# 让输出在任何控制台都不崩（cmd.exe 是 GBK，遇到 ✓ ✅ 这类字符会抛
-# UnicodeEncodeError 直接中断程序）。errors="replace" 表示编码不了的字符显示成 ?。
 import sys as _sys
 try:
     _sys.stdout.reconfigure(errors="replace")

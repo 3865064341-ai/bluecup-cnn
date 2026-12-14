@@ -1,0 +1,76 @@
+类别数: 100   图片缩放到 128x128
+全部数据: (12594, 128, 128, 3)   读图耗时 17.2 秒
+训练集: 20152   验证集: 2518
+参数量: 270,244
+显存池: {'pooled_bytes': 0, 'pooled_blocks': 0}
+
+====================================================================
+开始训练：60 轮  学习率=0.001  批大小=64  早停耐心=999
+====================================================================
+epoch   1/60  train_loss=4.0981  train_acc=0.0673  val_loss=3.4886  val_acc=0.1525  耗时=5.9s
+epoch   2/60  train_loss=2.7859  train_acc=0.2902  val_loss=2.4231  val_acc=0.3868  耗时=12.2s
+epoch   3/60  train_loss=2.0079  train_acc=0.4649  val_loss=1.8714  val_acc=0.5079  耗时=12.2s
+epoch   4/60  train_loss=1.5641  train_acc=0.5728  val_loss=1.6266  val_acc=0.5671  耗时=12.6s
+epoch   5/60  train_loss=1.2654  train_acc=0.6459  val_loss=1.3763  val_acc=0.6259  耗时=12.5s
+epoch   6/60  train_loss=1.0608  train_acc=0.7018  val_loss=1.3033  val_acc=0.6370  耗时=12.2s
+epoch   7/60  train_loss=0.8932  train_acc=0.7409  val_loss=1.2583  val_acc=0.6644  耗时=12.2s
+epoch   8/60  train_loss=0.7754  train_acc=0.7774  val_loss=1.1607  val_acc=0.6986  耗时=12.9s
+epoch   9/60  train_loss=0.7041  train_acc=0.7928  val_loss=1.0477  val_acc=0.7149  耗时=12.2s
+epoch  10/60  train_loss=0.6157  train_acc=0.8167  val_loss=1.0828  val_acc=0.7240  耗时=13.0s
+epoch  11/60  train_loss=0.5348  train_acc=0.8412  val_loss=1.0236  val_acc=0.7276  耗时=12.4s
+epoch  12/60  train_loss=0.4754  train_acc=0.8584  val_loss=1.0608  val_acc=0.7303  耗时=12.5s
+epoch  13/60  train_loss=0.4285  train_acc=0.8678  val_loss=1.0860  val_acc=0.7208  耗时=12.7s
+epoch  14/60  train_loss=0.3777  train_acc=0.8816  val_loss=1.0070  val_acc=0.7566  耗时=12.1s
+epoch  15/60  train_loss=0.3348  train_acc=0.8956  val_loss=1.1365  val_acc=0.7494  耗时=12.5s
+epoch  16/60  train_loss=0.3064  train_acc=0.9026  val_loss=1.1270  val_acc=0.7371  耗时=12.4s
+epoch  17/60  train_loss=0.2856  train_acc=0.9090  val_loss=1.0808  val_acc=0.7569  耗时=12.9s
+epoch  18/60  train_loss=0.2183  train_acc=0.9291  val_loss=1.1425  val_acc=0.7558  耗时=12.5s
+epoch  19/60  train_loss=0.2185  train_acc=0.9304  val_loss=1.0769  val_acc=0.7653  耗时=12.6s
+epoch  20/60  train_loss=0.2065  train_acc=0.9325  val_loss=1.1454  val_acc=0.7566  耗时=12.4s
+epoch  21/60  train_loss=0.1758  train_acc=0.9422  val_loss=1.2093  val_acc=0.7530  耗时=13.0s
+epoch  22/60  train_loss=0.1558  train_acc=0.9496  val_loss=1.1493  val_acc=0.7705  耗时=12.4s
+epoch  23/60  train_loss=0.1653  train_acc=0.9466  val_loss=1.1790  val_acc=0.7637  耗时=12.1s
+epoch  24/60  train_loss=0.1395  train_acc=0.9528  val_loss=1.2206  val_acc=0.7701  耗时=12.8s
+epoch  25/60  train_loss=0.1056  train_acc=0.9659  val_loss=1.2452  val_acc=0.7732  耗时=12.4s
+epoch  26/60  train_loss=0.1242  train_acc=0.9601  val_loss=1.2663  val_acc=0.7562  耗时=12.9s
+epoch  27/60  train_loss=0.1221  train_acc=0.9597  val_loss=1.4045  val_acc=0.7423  耗时=12.9s
+epoch  28/60  train_loss=0.1169  train_acc=0.9621  val_loss=1.2224  val_acc=0.7788  耗时=12.3s
+epoch  29/60  train_loss=0.1007  train_acc=0.9682  val_loss=1.5575  val_acc=0.7319  耗时=12.6s
+epoch  30/60  train_loss=0.0819  train_acc=0.9728  val_loss=1.2141  val_acc=0.7867  耗时=12.5s
+epoch  31/60  train_loss=0.0847  train_acc=0.9730  val_loss=1.3114  val_acc=0.7705  耗时=12.4s
+epoch  32/60  train_loss=0.0840  train_acc=0.9734  val_loss=1.2517  val_acc=0.7824  耗时=12.9s
+epoch  33/60  train_loss=0.0434  train_acc=0.9871  val_loss=1.3374  val_acc=0.7689  耗时=12.3s
+epoch  34/60  train_loss=0.1142  train_acc=0.9647  val_loss=1.2472  val_acc=0.7764  耗时=12.5s
+epoch  35/60  train_loss=0.0772  train_acc=0.9747  val_loss=1.2804  val_acc=0.7879  耗时=12.4s
+epoch  36/60  train_loss=0.0680  train_acc=0.9771  val_loss=1.3359  val_acc=0.7808  耗时=12.8s
+  >>> 第37轮：学习率降到 0.000200
+epoch  37/60  train_loss=0.0128  train_acc=0.9975  val_loss=1.1291  val_acc=0.8114  耗时=12.8s
+epoch  38/60  train_loss=0.0044  train_acc=1.0000  val_loss=1.1589  val_acc=0.8125  耗时=13.1s
+epoch  39/60  train_loss=0.0032  train_acc=1.0000  val_loss=1.1774  val_acc=0.8114  耗时=13.1s
+epoch  40/60  train_loss=0.0025  train_acc=1.0000  val_loss=1.1902  val_acc=0.8133  耗时=12.3s
+epoch  41/60  train_loss=0.0021  train_acc=1.0000  val_loss=1.2125  val_acc=0.8149  耗时=12.9s
+epoch  42/60  train_loss=0.0018  train_acc=1.0000  val_loss=1.2348  val_acc=0.8169  耗时=12.6s
+epoch  43/60  train_loss=0.0015  train_acc=1.0000  val_loss=1.2491  val_acc=0.8185  耗时=13.1s
+epoch  44/60  train_loss=0.0013  train_acc=1.0000  val_loss=1.2692  val_acc=0.8177  耗时=12.9s
+epoch  45/60  train_loss=0.0011  train_acc=1.0000  val_loss=1.2812  val_acc=0.8205  耗时=12.9s
+epoch  46/60  train_loss=0.0009  train_acc=1.0000  val_loss=1.3154  val_acc=0.8185  耗时=13.1s
+epoch  47/60  train_loss=0.0009  train_acc=1.0000  val_loss=1.3198  val_acc=0.8193  耗时=13.2s
+epoch  48/60  train_loss=0.0078  train_acc=0.9981  val_loss=1.3660  val_acc=0.8050  耗时=13.4s
+epoch  49/60  train_loss=0.0079  train_acc=0.9981  val_loss=1.2774  val_acc=0.8169  耗时=12.8s
+epoch  50/60  train_loss=0.0029  train_acc=0.9994  val_loss=1.3246  val_acc=0.8197  耗时=13.0s
+epoch  51/60  train_loss=0.0027  train_acc=0.9995  val_loss=1.3436  val_acc=0.8098  耗时=12.5s
+  >>> 第52轮：学习率降到 0.000040
+epoch  52/60  train_loss=0.0009  train_acc=1.0000  val_loss=1.3148  val_acc=0.8161  耗时=12.9s
+epoch  53/60  train_loss=0.0006  train_acc=1.0000  val_loss=1.3174  val_acc=0.8177  耗时=12.9s
+epoch  54/60  train_loss=0.0006  train_acc=1.0000  val_loss=1.3222  val_acc=0.8201  耗时=12.9s
+epoch  55/60  train_loss=0.0005  train_acc=1.0000  val_loss=1.3255  val_acc=0.8209  耗时=12.3s
+epoch  56/60  train_loss=0.0005  train_acc=1.0000  val_loss=1.3281  val_acc=0.8201  耗时=12.9s
+epoch  57/60  train_loss=0.0004  train_acc=1.0000  val_loss=1.3308  val_acc=0.8197  耗时=12.2s
+epoch  58/60  train_loss=0.0004  train_acc=1.0000  val_loss=1.3364  val_acc=0.8217  耗时=12.2s
+epoch  59/60  train_loss=0.0004  train_acc=1.0000  val_loss=1.3400  val_acc=0.8205  耗时=12.8s
+epoch  60/60  train_loss=0.0003  train_acc=1.0000  val_loss=1.3488  val_acc=0.8209  耗时=12.9s
+
+训练总耗时 752.2 秒（60 轮，平均 12.5 秒/轮）
+最佳 val_acc = 0.8217
+模型已保存: /root/models/conv4_cuda_s128.npz
+曲线已保存: /root/curves_cuda_s128.png

@@ -1,13 +1,4 @@
 # -*- coding: utf-8 -*-
-"""ResNet-14：GPU 实现 vs numpy 实现对拍
-
-python test_resnet14.py
-
-做三件事：
-  ① 用同一套权重，比较前向输出（softmax 前的 logits 和概率）
-  ② 比较反向梯度（每个参数张量的相对误差）
-  ③ 比较 BN 的滑动统计量是否同步更新
-"""
 import os
 import sys
 # 让输出在任何控制台都不崩（cmd.exe 是 GBK，遇到 ✓ ✅ 这类字符会抛

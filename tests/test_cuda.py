@@ -1,13 +1,4 @@
 # -*- coding: utf-8 -*-
-"""CUDA 后端逐层对拍（和 Bluetraining.py 里的 numpy 实现比）
-
-python test_cuda.py
-
-关键设计：
-  · 用**非对称形状**（N=3, H=8, W=10, C=3, F=5），这样行列主序搞反一定会暴露
-  · 每层单独比对，失败时打印最大差异出现的位置
-  · 最后跑一遍端到端：同一个 batch，numpy 和 GPU 的梯度是否一致
-"""
 import os
 import re
 import sys
