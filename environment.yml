@@ -1,0 +1,36 @@
+# 蝴蝶分类 —— conda 环境
+#
+#   创建环境：  conda env create -f environment.yml
+#   激活：      conda activate butterfly
+#
+# 说明：numpy / Pillow / matplotlib 在服务器上是 pip 装的（不在 conda 的
+#       依赖清单里），所以必须写在下面的 pip: 段里。
+#       gradio 只有 demo.py 需要，评测和训练不需要。
+#
+# ⚠️ 二代网络（train_resnet.py / Bluetraining_cuda.py）还需要：
+#      · 一块 NVIDIA 显卡
+#      · CUDA 工具链（nvcc，我们用 11.8）
+#      · 编译自己的 CUDA 后端：
+#          nvcc -O3 -shared -Xcompiler -fPIC -arch=sm_86 \
+#               -o libcnn.so cuda/cnn_kernels.cu -L/usr/local/cuda/lib64 -lcublas
+#    这三个不在 conda 环境里，需要单独安装。
+#
+# 没有显卡也能跑的部分：
+#      test.py        评测（纯 numpy）
+#      Bluetraining.py 一代 CPU 训练（纯 numpy）
+#      resnet14.py    二代 numpy 参考实现（很慢）
+
+name: butterfly
+
+channels:
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      - numpy==1.24.1
+      - Pillow==9.4.0
+      - matplotlib==3.6.3
+      - gradio>=4.0

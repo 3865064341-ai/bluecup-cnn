@@ -1,15 +1,3 @@
-# -*- coding: utf-8 -*-
-"""蝴蝶分类 —— 第一代：4 层卷积网络（纯 numpy，笔记本上就能跑）
-
-这是不用任何 GPU 的版本。所有卷积、池化、反向传播、Adam 都是手写的，
-没有任何深度学习框架参与。
-
-    运行：  python Bluetraining.py
-    快跑：  python Bluetraining.py --demo-per-class 5     每类只用 5 张图（答辩演示用）
-
-服务器上的 GPU 版是同名脚本 Bluetraining_cuda.py，代码结构和这里逐行对应，
-只是把 conv / pool / backward / adam 换成了 CUDA kernel。
-"""
 import os
 import gc
 import sys
@@ -30,6 +18,8 @@ except Exception:
 # ============================================================================
 #  一、可调参数（答辩时指这里）
 # ============================================================================
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
 _ap = argparse.ArgumentParser()
 _ap.add_argument("--size", type=int, default=128,
                  help="输入图片边长，训练时会把图缩放到 SxS")
@@ -43,8 +33,8 @@ _ap.add_argument("--patience", type=int, default=6,
                  help="连续多少轮 val_loss 没进步就早停")
 _ap.add_argument("--demo-per-class", type=int, default=0,
                  help="每类只用 N 张图（0 = 全部）。")
-_ap.add_argument("--train-dir", default=r"D:\Pythoncode\butterfly\train")
-_ap.add_argument("--out-dir", default=os.path.dirname(os.path.abspath(__file__)))
+_ap.add_argument("--train-dir", default=os.path.join(_HERE, "butterfly", "train"))
+_ap.add_argument("--out-dir", default=_HERE)
 _args = _ap.parse_args()
 
 SIZE      = _args.size
@@ -89,7 +79,6 @@ def conv_backward(dout, cache):
     dw = (cols.T @ dout_mat).reshape(KH, KW, C, F)
     db = dout_mat.sum(axis=0)
 
-    # dx：把 cols 的梯度按感受野位置累加回原图（也叫 col2im）
     dcols = (dout_mat @ w.reshape(KH * KW * C, F).T).reshape(N, OH, OW, KH, KW, C)
     dxp = np.zeros(xp_shape, dtype=np.float32)
     for i in range(OH):
@@ -141,7 +130,7 @@ def relu_derivative(z):
 
 
 def softmax(z):
-    z = z - np.max(z, axis=1, keepdims=True)     # 减最大值，防止 exp 溢出
+    z = z - np.max(z, axis=1, keepdims=True)
     e = np.exp(z)
     return e / e.sum(axis=1, keepdims=True)
 
@@ -216,7 +205,6 @@ for idx, name in enumerate(classes):
 X, y = np.array(X), np.array(y)
 print(f"全部数据: {X.shape}   读图耗时 {time.time()-t0:.1f} 秒")
 
-# 从 train 里自己切出 20% 当验证集（test 只在最后用一次）
 rng = np.random.RandomState(42)
 idx = rng.permutation(len(X))
 n_val = max(int(len(X) * 0.2), 1)
@@ -225,7 +213,6 @@ X_train, y_train = X[idx[n_val:]], y[idx[n_val:]]
 del X, y
 gc.collect()
 
-# 水平翻转扩充训练集（唯一验证过有效的增强：不改变内容，只改朝向）
 X_train = np.concatenate([X_train, X_train[:, :, ::-1, :]], axis=0)
 y_train = np.concatenate([y_train, y_train], axis=0)
 print(f"训练集: {len(y_train)}   验证集: {len(y_val)}")
@@ -240,7 +227,7 @@ W = {
     'c3w': he_init((3, 3, 64, 128)),  'c3b': np.zeros(128, np.float32),
     'c4w': he_init((3, 3, 128, 128)), 'c4b': np.zeros(128, np.float32),
 }
-FC_IN = 128                                  # GAP 之后每张图就是 128 维
+FC_IN = 128
 P = {'W1': he_init((FC_IN, 128)), 'b1': np.zeros((1, 128), np.float32),
      'W2': he_init((128, len(classes))), 'b2': np.zeros((1, len(classes)), np.float32)}
 
@@ -254,16 +241,16 @@ print(f"参数量: {sum(v.size for v in W.values()) + sum(v.size for v in P.valu
 #  八、前向与反向（把 4 层卷积 + 全连接串起来）
 # ============================================================================
 def forward(xb):
-    o1, cc1 = conv_forward(xb, W['c1w'], W['c1b'])       # (B,S,S,32)
+    o1, cc1 = conv_forward(xb, W['c1w'], W['c1b'])
     p1, k1 = maxpool_forward(relu(o1))
-    o2, cc2 = conv_forward(p1, W['c2w'], W['c2b'])       # (B,S/2,S/2,64)
+    o2, cc2 = conv_forward(p1, W['c2w'], W['c2b'])
     p2, k2 = maxpool_forward(relu(o2))
-    o3, cc3 = conv_forward(p2, W['c3w'], W['c3b'])       # (B,S/4,S/4,128)
+    o3, cc3 = conv_forward(p2, W['c3w'], W['c3b'])
     p3, k3 = maxpool_forward(relu(o3))
-    o4, cc4 = conv_forward(p3, W['c4w'], W['c4b'])       # (B,S/8,S/8,128)
+    o4, cc4 = conv_forward(p3, W['c4w'], W['c4b'])
     p4, k4 = maxpool_forward(relu(o4))
 
-    gap, gs = global_avg_pool_forward(p4)                # (B,128)
+    gap, gs = global_avg_pool_forward(p4)
     prob, fcc = fc_forward(gap, P)
     return prob, dict(cc1=cc1, k1=k1, o1=o1, cc2=cc2, k2=k2, o2=o2,
                       cc3=cc3, k3=k3, o3=o3, cc4=cc4, k4=k4, o4=o4,
@@ -271,7 +258,6 @@ def forward(xb):
 
 
 def backward(y_onehot, st):
-    """反向传播，返回所有参数的梯度"""
     g_fc, d_gap = fc_backward(y_onehot, P, st['fcc'])
 
     d = global_avg_pool_backward(d_gap, st['gs'])
@@ -286,7 +272,6 @@ def backward(y_onehot, st):
 
 
 def evaluate():
-    """在验证集上算准确率和损失（不启用 dropout / 增强，纯推理）"""
     total_loss, ok = 0.0, 0
     for s in range(0, len(X_val), 128):
         xb, yb = X_val[s:s+128], y_val[s:s+128]
@@ -351,7 +336,6 @@ for epoch in range(EPOCHS):
     print(f"epoch {epoch+1:3d}/{EPOCHS}  train_loss={tr_loss:.4f}  train_acc={tr_acc:.4f}  "
           f"val_loss={va_loss:.4f}  val_acc={va_acc:.4f}  耗时={sec:.1f}s")
 
-    # 早停：val_loss 连续 PATIENCE 轮没有实质下降就停
     if va_loss < best_loss * 0.995:
         best_loss, no_improve = va_loss, 0
     else:

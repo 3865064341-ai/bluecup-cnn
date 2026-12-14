@@ -13,12 +13,12 @@ import matplotlib.pyplot as plt
 # ============================================================================
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
-MODEL_PATH = os.path.join(_HERE, "models", "butterfly_model_s128_best25.npz")   # 用哪个模型
-TEST_DIR   = os.path.join(_HERE, "butterfly", "test")          # 用哪份数据
-TRAIN_DIR  = os.path.join(_HERE, "butterfly", "train")         # 只用来读类别名
-OUT_DIR    = os.path.join(_HERE, "eval_out")                   # 结果输出到哪
-SIZE       = 128                                               # 必须和训练时一致
-USE_TTA    = True                                              # 原图+水平翻转取平均
+MODEL_PATH = os.path.join(_HERE, "models", "resnet14_s128.npz")
+TEST_DIR   = os.path.join(_HERE, "butterfly", "test")
+TRAIN_DIR  = os.path.join(_HERE, "butterfly", "train")
+OUT_DIR    = os.path.join(_HERE, "eval_out")
+SIZE       = 128
+USE_TTA    = True
 BATCH      = 128
 
 os.makedirs(OUT_DIR, exist_ok=True)
@@ -33,9 +33,9 @@ def load_model():
     W = {k: d[k].astype(np.float32) for k in d.files}
 
     if 'stem_w' in W and 'fc_w' in W:
-        arch = 'resnet14'        # 二代：stem_w + 残差块 + BN
+        arch = 'resnet14'
     elif 'conv3_w' in W:
-        arch = 'conv'            # 一代：conv1_w..conv4_w
+        arch = 'conv'
     else:
         raise KeyError("认不出模型结构：既没有 stem_w（ResNet）也没有 conv3_w（普通卷积）")
     return W, arch
@@ -56,8 +56,6 @@ def conv_forward(x, w, b, stride=1, pad=1):
     OH = (H + 2 * pad - KH) // stride + 1
     OW = (W + 2 * pad - KW) // stride + 1
 
-    # im2col：把每个感受野摊成一行。注意顺序必须是 [n, i, j]，
-    # 才和最后 reshape(N, OH, OW, F) 对得上。
     win = sliding_window_view(xp, (KH, KW), axis=(1, 2))
     win = win[:, ::stride, ::stride, :, :, :][:, :OH, :OW]
     cols = np.ascontiguousarray(win.transpose(0, 1, 2, 4, 5, 3))
@@ -78,7 +76,7 @@ def conv_stack_forward(x, W):
     for i in range(1, n + 1):
         x = np.maximum(0, conv_forward(x, W[f'conv{i}_w'], W[f'conv{i}_b']))
         x = maxpool_forward(x, 2)
-    return x.mean(axis=(1, 2))              # 全局平均池化 -> (N, 128)
+    return x.mean(axis=(1, 2))
 
 
 def softmax(z):
@@ -88,10 +86,9 @@ def softmax(z):
 
 
 def predict_probs(x, W, arch):
-    """统一的预测入口：按架构分派"""
     if arch == 'resnet14':
         import resnet14
-        logits, _ = resnet14.resnet_forward(x, W, training=False)   # 推理模式
+        logits, _ = resnet14.resnet_forward(x, W, training=False)
         return softmax(logits)
     gap = conv_stack_forward(x, W)
     z1 = np.maximum(0, gap @ W['W1'] + W['b1'])
@@ -152,7 +149,6 @@ def main():
     print(f"测试图片  : {len(paths)} 张")
     print("=" * 74)
 
-    # ---------- 逐批推理 ----------
     y_pred = np.zeros(len(paths), dtype=int)
     y_conf = np.zeros(len(paths), dtype=np.float32)
     t1 = time.time()
@@ -168,13 +164,11 @@ def main():
     acc = float((y_pred == y_true).mean())
     print(f"推理耗时  : {time.time()-t1:.1f} 秒")
 
-    # ---------- 准确率 ----------
     print()
     print("=" * 74)
     print(f"测试集准确率  Top-1 = {acc:.4f}   ({int(round(acc*len(y_true)))}/{len(y_true)})")
     print("=" * 74)
 
-    # ---------- 混淆矩阵 ----------
     cm = np.zeros((len(classes), len(classes)), dtype=np.int32)
     for t, p in zip(y_true, y_pred):
         cm[t, p] += 1
@@ -186,7 +180,6 @@ def main():
         print(f"  {name[:34]:36s} 共 {cm[i].sum():2d} 张: " +
               "  ".join(f"{n}({c})" for n, c in nz))
 
-    # ---------- 写文件 ----------
     cm_csv = os.path.join(OUT_DIR, "confusion_matrix.csv")
     with open(cm_csv, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
@@ -203,7 +196,6 @@ def main():
                         classes[y_true[i]], classes[y_pred[i]],
                         f"{y_conf[i]:.4f}", "是" if y_pred[i] == y_true[i] else "否"])
 
-    # ---------- 混淆矩阵图 ----------
     png = os.path.join(OUT_DIR, "confusion_matrix.png")
     fig, ax = plt.subplots(figsize=(11, 10))
     im = ax.imshow(cm, cmap="Blues")

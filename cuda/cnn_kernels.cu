@@ -1,14 +1,5 @@
 // ============================================================================
 //  cnn_kernels.cu  ——  纯 numpy CNN 的 CUDA 加速后端
-//
-//  编译：
-//    /usr/local/cuda/bin/nvcc -O3 -shared -Xcompiler -fPIC \
-//        -arch=sm_86 -o libcnn.so cnn_kernels.cu -lcublas
-//
-//  设计原则：
-//    1. 所有数组都是 float32、NHWC 布局（和 numpy 版完全一致）
-//    2. 导出 extern "C" 函数，Python 用 ctypes 直接调，不依赖任何第三方包
-//    3. 每个操作都有错误检查，出错时把信息写进 last_error
 // ============================================================================
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
@@ -17,7 +8,6 @@
 #include <cstdlib>
 #include <math.h>
 
-// ---------------------------- 错误处理 ----------------------------
 static char g_last_error[512] = {0};
 static cublasHandle_t g_cublas = NULL;
 
@@ -33,7 +23,6 @@ extern "C" const char* cnn_last_error() {
 }
 extern "C" void cnn_clear_error() { g_last_error[0] = 0; }
 
-// ---------------------------- 初始化 / 显存 ----------------------------
 extern "C" int cnn_init() {
     if (g_cublas) return 0;
     int dev = 0;
@@ -51,7 +40,6 @@ extern "C" int cnn_init() {
         set_error_str("cublasCreate", "创建 cuBLAS 句柄失败");
         return -1;
     }
-    // 单精度矩阵乘用 tensor core 之外的常规 path，保证数值和 CPU 一致
     cublasSetMathMode(g_cublas, CUBLAS_DEFAULT_MATH);
     return 0;
 }
@@ -100,11 +88,6 @@ extern "C" int cnn_sync() {
 
 // ============================================================================
 //  cuBLAS 矩阵乘封装
-//
-//  ⚠️ 关键：numpy 是行主序，cuBLAS 是列主序。
-//     行主序的 C(m,n) = A@B  等价于  列主序的 C'(n,m) = B'@A'
-//     所以调用时必须「交换 A/B、交换 m/n」。
-//     这里封装了三个常用形式，Python 侧不用关心主序问题。
 // ============================================================================
 static int gemm_call(char opA, char opB, int m, int n, int k,
                      const float *A, int lda, const float *B, int ldb,
@@ -122,29 +105,20 @@ static int gemm_call(char opA, char opB, int m, int n, int k,
     return 0;
 }
 
-// C(m,n) = A(m,k) @ B(k,n)      全行主序
 extern "C" int gemm_nn(const float *A, const float *B, float *C, int m, int k, int n) {
-    // 列主序视角：C'(n,m) = B'(n,k) @ A'(k,m)
     return gemm_call('N', 'N', n, m, k, B, n, A, k, C, n);
 }
 
-// C(m,n) = A(k,m)^T @ B(k,n)    全行主序
 extern "C" int gemm_tn(const float *A, const float *B, float *C, int m, int k, int n) {
-    // C'(n,m) = B'(n,k) @ A'(m,k)^T  ->  B 用 N，A 用 T
     return gemm_call('N', 'T', n, m, k, B, n, A, m, C, n);
 }
 
-// C(m,n) = A(m,k) @ B(n,k)^T    全行主序
 extern "C" int gemm_nt(const float *A, const float *B, float *C, int m, int k, int n) {
-    // C'(n,m) = B'(k,n)^T @ A'(k,m)  ->  B 用 T，A 用 N
     return gemm_call('T', 'N', n, m, k, B, k, A, k, C, n);
 }
 
 // ============================================================================
 //  Kernel 1: im2col
-//    x   : (N, H, W, C)          —— 未补零的原始输入
-//    cols: (N*OH*OW, KH*KW*C)    —— 每行是一个卷积窗口拉平后的向量
-//    补零在 kernel 内部用边界判断完成，不用事先 pad
 // ============================================================================
 __global__ void im2col_kernel(const float *x, float *cols,
                               int N, int H, int W, int C,
@@ -187,9 +161,6 @@ extern "C" int launch_im2col(const float *x, float *cols,
 
 // ============================================================================
 //  Kernel 2: col2im（im2col 的反向）
-//    dcols: (N*OH*OW, KH*KW*C)
-//    dx   : (N, H, W, C)  —— 必须先清零
-//    窗口之间有重叠，所以必须用 atomicAdd
 // ============================================================================
 __global__ void col2im_kernel(const float *dcols, float *dx,
                               int N, int H, int W, int C,
@@ -229,7 +200,6 @@ extern "C" int launch_col2im(const float *dcols, float *dx,
 
 // ============================================================================
 //  Kernel 3: 加偏置（就地累加）
-//    y: (R, F) 行主序，b: (F,)
 // ============================================================================
 __global__ void add_bias_kernel(float *y, const float *b, int F, long total) {
     long idx = (long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -267,7 +237,6 @@ extern "C" int launch_relu_fwd(float *x, long total) {
 
 // ============================================================================
 //  Kernel 5: ReLU 反向（就地）  dout *= (o > 0)
-//    ⚠️ 梯度用的判据是「未激活的 o」，和 numpy 版 relu_derivative(o) 一致
 // ============================================================================
 __global__ void relu_bwd_kernel(float *dout, const float *o, long total) {
     long idx = (long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -286,10 +255,6 @@ extern "C" int launch_relu_bwd(float *dout, const float *o, long total) {
 
 // ============================================================================
 //  Kernel 6: 最大池化前向（窗口不重叠）
-//    x   : (N, H, W, C)
-//    out : (N, OH, OW, C)
-//    mask: (N, H, W, C) uint8   —— 1 表示该位置是窗口最大值
-//    ⚠️ 和 numpy 版一致：并列最大值全部标 1
 // ============================================================================
 __global__ void maxpool_fwd_kernel(const float *x, float *out, unsigned char *mask,
                                    int N, int H, int W, int C, int size,
@@ -306,7 +271,6 @@ __global__ void maxpool_fwd_kernel(const float *x, float *out, unsigned char *ma
 
     int h0 = oh * size, w0 = ow * size;
 
-    // 先扫一遍找最大值
     float mx = -INFINITY;
     for (int dh = 0; dh < size; ++dh) {
         for (int dw = 0; dw < size; ++dw) {
@@ -316,7 +280,6 @@ __global__ void maxpool_fwd_kernel(const float *x, float *out, unsigned char *ma
     }
     out[idx] = mx;
 
-    // 再扫一遍标 mask（并列的全部标 1）
     for (int dh = 0; dh < size; ++dh) {
         for (int dw = 0; dw < size; ++dw) {
             long pos = (((long)n * H + h0 + dh) * W + (w0 + dw)) * C + c;
@@ -344,8 +307,6 @@ extern "C" int launch_maxpool_fwd(const float *x, float *out, unsigned char *mas
 
 // ============================================================================
 //  Kernel 7: 最大池化反向
-//    dx[n,h,w,c] = mask[n,h,w,c] ? dout[n, h/size, w/size, c] : 0
-//    窗口不重叠 -> 每个输入位置只属于一个窗口 -> 不需要 atomicAdd
 // ============================================================================
 __global__ void maxpool_bwd_kernel(const float *dout, const unsigned char *mask,
                                    float *dx, int N, int H, int W, int C, int size) {
@@ -382,7 +343,6 @@ extern "C" int launch_maxpool_bwd(const float *dout, const unsigned char *mask,
 
 // ============================================================================
 //  Kernel 8: 全局平均池化前向
-//    x: (N, H, W, C)  ->  out: (N, C)
 // ============================================================================
 __global__ void gap_fwd_kernel(const float *x, float *out, int N, int H, int W, int C) {
     long idx = (long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -408,7 +368,6 @@ extern "C" int launch_gap_fwd(const float *x, float *out, int N, int H, int W, i
 
 // ============================================================================
 //  Kernel 9: 全局平均池化反向
-//    dout: (N, C)  ->  dx: (N, H, W, C)，每个位置都填 dout/(H*W)
 // ============================================================================
 __global__ void gap_bwd_kernel(const float *dout, float *dx, int N, int H, int W, int C) {
     long idx = (long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -434,20 +393,15 @@ extern "C" int launch_gap_bwd(const float *dout, float *dx, int N, int H, int W,
 //  ======  以下是「全流程上 GPU」新增的 6 个 kernel  ======
 // ============================================================================
 
-// ----------------------------------------------------------------------------
-//  Kernel 10: 行内 softmax（就地）
-//    x: (rows, K) 行主序。一个 block 处理一行，用共享内存做两次归约。
-// ----------------------------------------------------------------------------
 __global__ void softmax_kernel(float *x, int rows, int K) {
     int r = blockIdx.x;
     if (r >= rows) return;
     float *row = x + (long)r * K;
 
-    extern __shared__ float sh[];          // 2 * blockDim.x 个 float
+    extern __shared__ float sh[];
     float *smx  = sh;
     float *ssum = sh + blockDim.x;
 
-    // ---- 第一次归约：求最大值（数值稳定）----
     float mx = -INFINITY;
     for (int i = threadIdx.x; i < K; i += blockDim.x)
         mx = fmaxf(mx, row[i]);
@@ -460,7 +414,6 @@ __global__ void softmax_kernel(float *x, int rows, int K) {
     mx = smx[0];
     __syncthreads();
 
-    // ---- 取指数并求和 ----
     float acc = 0.0f;
     for (int i = threadIdx.x; i < K; i += blockDim.x) {
         float v = expf(row[i] - mx);
@@ -488,10 +441,6 @@ extern "C" int launch_softmax(float *x, int rows, int K) {
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 11: 就地减法+缩放   a = (a - b) * scale
-//    全连接反向第一步：dZ2 = (A2 - y_onehot) / m
-// ----------------------------------------------------------------------------
 __global__ void sub_scale_kernel(float *a, const float *b, float scale, long n) {
     long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
@@ -507,10 +456,6 @@ extern "C" int launch_sub_scale(float *a, const float *b, float scale, long n) {
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 12: 逐图求均值
-//    x: (N, H, W, C)  ->  out: (N,)   每个 block 处理一张图
-// ----------------------------------------------------------------------------
 __global__ void image_mean_kernel(const float *x, float *out, int N, long per_img) {
     int n = blockIdx.x;
     if (n >= N) return;
@@ -538,22 +483,9 @@ extern "C" int launch_image_mean(const float *x, float *out, int N, long per_img
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 13: 在线数据增强
-//    把「亮度抖动 + 对比度抖动 + 随机裁剪 + 双线性放大 + 裁剪到[0,1]」一次做完。
-//
-//    数学上的化简（重要）：
-//      原作者的分三步是
-//        v1 = x * k                      亮度
-//        mu = mean(v1) = k * mean(x)      注意 mu 只是 mean(x) 乘 k
-//        v2 = (v1 - mu) * c + mu  =  k*((x - m)*c + m)     其中 m = mean(x)
-//      而双线性插值是四个角点的**凸组合**，仿射变换与凸组合可交换，
-//      所以可以把 k*((v-m)*c+m) 先作用到四个角点，再插值 —— 结果完全一样。
-//      好处：不需要先把 v2 整张图算出来存一遍，省一次全图读写。
-// ----------------------------------------------------------------------------
 __global__ void augment_kernel(const float *x, float *out,
-                               const float *mubuf,      // (N,)  每张图的 mean(x)
-                               const float *parambuf,   // (N,4) [k, c, h0, w0]
+                               const float *mubuf,
+                               const float *parambuf,
                                const int *ty0, const int *ty1, const float *twy,
                                const int *tx0, const int *tx1, const float *twx,
                                int N, int H, int W, int C, int s) {
@@ -578,7 +510,6 @@ __global__ void augment_kernel(const float *x, float *out,
     const int   xa = tx0[ow], xb = tx1[ow];
     const float wx = twx[ow];
 
-    // 四个角点在原图中的位置（裁剪框内偏移 + 裁剪起点）
     const long rowstride = (long)W * C;
     const long base = (long)n * H * rowstride;
     const long p00 = base + (long)(h0 + ya) * rowstride + (long)(w0 + xa) * C + c;
@@ -586,7 +517,6 @@ __global__ void augment_kernel(const float *x, float *out,
     const long p10 = base + (long)(h0 + yb) * rowstride + (long)(w0 + xa) * C + c;
     const long p11 = base + (long)(h0 + yb) * rowstride + (long)(w0 + xb) * C + c;
 
-    // 仿射：v -> k*((v - mu)*cc + mu)
     const float km = k * mu;
     const float kc = k * cc;
     float v00 = kc * (x[p00] - mu) + km;
@@ -617,12 +547,6 @@ extern "C" int launch_augment(const float *x, float *out,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 14: Adam 更新（融合成一个 kernel）
-//    m = 0.9m + 0.1g ;  v = 0.999v + 0.001g^2
-//    p -= lr * (m/bc1) / (sqrt(v/bc2) + 1e-8)
-//    bc1 = 1-0.9^t，bc2 = 1-0.999^t 在主机端算好传进来
-// ----------------------------------------------------------------------------
 __global__ void adam_kernel(float *p, const float *g, float *m, float *v,
                             float lr, float bc1, float bc2, float wd, long n) {
     long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -634,7 +558,6 @@ __global__ void adam_kernel(float *p, const float *g, float *m, float *v,
     v[i] = vi;
     float mh = mi / bc1;
     float vh = vi / bc2;
-    // 解耦权重衰减（AdamW）：只看参数本身，不看梯度
     p[i] -= lr * (mh / (sqrtf(vh) + 1e-8f) + wd * p[i]);
 }
 
@@ -648,10 +571,6 @@ extern "C" int launch_adam(float *p, const float *g, float *m, float *v,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 15: 按列求和（算 bias 的梯度）
-//    x: (rows, cols)  ->  out: (cols,)
-// ----------------------------------------------------------------------------
 __global__ void colsum_kernel(const float *x, float *out, int rows, int cols) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
     if (j >= cols) return;
@@ -674,15 +593,9 @@ extern "C" int launch_colsum(const float *x, float *out, int rows, int cols) {
 //  ======  Residual / BatchNorm 需要的 5 个 kernel  ======
 // ============================================================================
 
-// ----------------------------------------------------------------------------
-//  Kernel 16: 逐通道求 sum(x) 和 sum(x^2)
-//    x: (N,H,W,C) 压平成 (total, C)。out1[c]=Σx, out2[c]=Σx²
-//    ⚠️ out1/out2 必须先清零（外层用 cnn_memset0）
-//    做法：每个 block 用共享内存累加自己负责的元素，最后一次原子加进全局
-// ----------------------------------------------------------------------------
 __global__ void chan_sums_kernel(const float *x, float *out1, float *out2,
                                  long total, int C) {
-    extern __shared__ float sh[];              // 2*C 个 float
+    extern __shared__ float sh[];
     for (int i = threadIdx.x; i < 2 * C; i += blockDim.x) sh[i] = 0.0f;
     __syncthreads();
 
@@ -715,12 +628,6 @@ extern "C" int launch_chan_sums(const float *x, float *out1, float *out2,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 17: BN 归一化
-//    xhat = (x - mean[c]) / sqrt(var[c] + eps)
-//    out  = gamma[c] * xhat + beta[c]
-//    同时把 xhat 写出来（反向要用）
-// ----------------------------------------------------------------------------
 __global__ void bn_apply_kernel(const float *x, float *out, float *xhat_out,
                                 const float *mean, const float *var,
                                 const float *gamma, const float *beta,
@@ -746,19 +653,11 @@ extern "C" int launch_bn_apply(const float *x, float *out, float *xhat,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 18: BN 反向的逐通道求和
-//    s1[c]     = Σ (dy * gamma)
-//    s2[c]     = Σ (dy * gamma * xhat)
-//    dgamma[c] = Σ (dy * xhat)
-//    dbeta[c]  = Σ dy
-//    四个输出都必须先清零
-// ----------------------------------------------------------------------------
 __global__ void bn_bwd_sums_kernel(const float *dy, const float *xhat,
                                    const float *gamma,
                                    float *s1, float *s2, float *dgamma, float *dbeta,
                                    long total, int C) {
-    extern __shared__ float sh[];              // 4*C
+    extern __shared__ float sh[];
     for (int i = threadIdx.x; i < 4 * C; i += blockDim.x) sh[i] = 0.0f;
     __syncthreads();
 
@@ -800,11 +699,6 @@ extern "C" int launch_bn_bwd_sums(const float *dy, const float *xhat,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 19: BN 反向的 dx
-//    dx = invstd/m * (m*dxhat - s1 - xhat*s2),  dxhat = dy*gamma
-//    m = 每个通道参与归约的元素个数（N*H*W）
-// ----------------------------------------------------------------------------
 __global__ void bn_bwd_dx_kernel(const float *dy, const float *xhat,
                                  const float *gamma, const float *var,
                                  const float *s1, const float *s2,
@@ -830,9 +724,6 @@ extern "C" int launch_bn_bwd_dx(const float *dy, const float *xhat,
     return 0;
 }
 
-// ----------------------------------------------------------------------------
-//  Kernel 20: 就地相加  y += x （残差连接用）
-// ----------------------------------------------------------------------------
 __global__ void add_inplace_kernel(float *y, const float *x, long total) {
     long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;

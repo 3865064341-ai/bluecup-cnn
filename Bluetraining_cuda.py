@@ -1,33 +1,3 @@
-# -*- coding: utf-8 -*-
-"""蝴蝶分类 —— 第一代：4 层卷积网络（CUDA 加速版，跑在服务器上）
-
-和 Bluetraining_cuda_cpu 版（Bluetraining.py）是同一个网络、同一套训练流程，
-唯一的区别是：所有耗时的大运算都改成了调用自己写的 CUDA kernel。
-
-    ============================================================
-    numpy 版（笔记本）                    CUDA 版（服务器）
-    ============================================================
-    conv_forward(x, w, b)             →  ca.conv_forward(x, w, b)
-    conv_backward(dout, cache)        →  ca.conv_backward(dout, cache)
-    relu(o)                           →  ca.relu_(o)            就地做
-    relu_derivative(o)                →  ca.relu_backward_(d, o) 就地做
-    maxpool_forward(x)                →  ca.maxpool_forward(x)
-    maxpool_backward(dout, cache)     →  ca.maxpool_backward(dout, cache)
-    global_avg_pool_forward(x)        →  ca.gap_forward(x)
-    global_avg_pool_backward(...)     →  ca.gap_backward(...)
-    x @ W                             →  ca.matmul(x, W, shape, "nn")
-    softmax(z)                        →  ca.softmax_(z)          就地做
-    Adam（手写 8 行）                  →  ca.adam_(...)
-    ============================================================
-
-那些 kernel 在 cuda/cnn_kernels.cu 里，一共 20 个，全部手写，
-没有用 cuDNN，也没有用 cupy / numba 之类的封装库。
-
-    编译：  nvcc -O3 -shared -Xcompiler -fPIC -arch=sm_86 \\
-                 -o libcnn.so cnn_kernels.cu -L/usr/local/cuda/lib64 -lcublas
-    运行：  python Bluetraining_cuda.py
-    快跑：  python Bluetraining_cuda.py --demo-per-class 5
-"""
 import os
 import gc
 import sys
@@ -49,6 +19,8 @@ except Exception:
 # ============================================================================
 #  一、可调参数（和 CPU 版完全一致）
 # ============================================================================
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
 _ap = argparse.ArgumentParser()
 _ap.add_argument("--size", type=int, default=128)
 _ap.add_argument("--epochs", type=int, default=60)
@@ -56,9 +28,9 @@ _ap.add_argument("--lr", type=float, default=0.001)
 _ap.add_argument("--batch", type=int, default=64)
 _ap.add_argument("--patience", type=int, default=6)
 _ap.add_argument("--demo-per-class", type=int, default=0,
-                 help="每类只用 N 张图（0 = 全部）。答辩演示时设成 5")
-_ap.add_argument("--train-dir", default="/root/butterfly/train")
-_ap.add_argument("--out-dir", default="/root/out")
+                 help="每类只用 N 张图（0 = 全部）。")
+_ap.add_argument("--train-dir", default=os.path.join(_HERE, "butterfly", "train"))
+_ap.add_argument("--out-dir", default=_HERE)
 _args = _ap.parse_args()
 
 SIZE      = _args.size
@@ -81,7 +53,6 @@ ca.init()
 #  二、初始化网络参数（He 初始化，算完直接搬进显存）
 # ============================================================================
 def he_init(shape):
-    """标准差 sqrt(2/fan_in)"""
     fan_in = shape[0] if len(shape) == 2 else shape[0] * shape[1] * shape[2]
     return (np.random.randn(*shape) * np.sqrt(2.0 / fan_in)).astype(np.float32)
 
@@ -98,12 +69,8 @@ def zeros(n):
 #  三、前向与反向（和 CPU 版逐个算子对应）
 # ============================================================================
 def forward(d_xb, P):
-    """返回 (主机上的概率, 反向要用的缓存)"""
     B = d_xb.shape[0]
 
-    # ---- 4 个卷积块：卷积 → ReLU → 池化 ----
-    # CPU 版是 o1, c1 = conv_forward(...); p1, k1 = maxpool_forward(relu(o1))
-    # GPU 版把 ReLU 就地做在 o1 上，省一次显存分配
     o1, c1 = ca.conv_forward(d_xb, P['c1w'], P['c1b'], 1, 1)
     ca.relu_(o1)
     p1, k1 = ca.maxpool_forward(o1, 2, 2)
@@ -120,11 +87,8 @@ def forward(d_xb, P):
     ca.relu_(o4)
     p4, k4 = ca.maxpool_forward(o4, 2, 2)
 
-    # ---- 全局平均池化：(B,H,W,128) → (B,128) ----
     d_gap, gs = ca.gap_forward(p4)
 
-    # ---- 全连接：(B,128) → (B,128) → (B,100) ----
-    # CPU 版是 z1 = gap @ W1 + b1；GPU 版 matmul 之后再单独加偏置
     d_z1 = ca.matmul(d_gap, P['W1'], (B, 128), "nn")
     ca.add_bias_(d_z1, P['b1'], rows=B, cols=128)
     ca.relu_(d_z1)
@@ -135,7 +99,6 @@ def forward(d_xb, P):
     d_prob = ca.softmax_(d_z2)
     ca.sync()
 
-    # 只有这一步要把结果搬回主机：算损失和准确率需要它
     prob = ca.to_host(d_prob, (B, N_CLASS))
     return prob, dict(c1=c1, k1=k1, o1=o1, c2=c2, k2=k2, o2=o2,
                       c3=c3, k3=k3, o3=o3, c4=c4, k4=k4, o4=o4,
@@ -143,11 +106,8 @@ def forward(d_xb, P):
 
 
 def backward(y_onehot, st, P):
-    """全部在显存里反向，返回梯度字典（显存）"""
     B = st['B']
 
-    # ---- 全连接反向 ----
-    # CPU 版 dz2 = (prob - onehot)/B；这里直接在显存上做标量减法
     d_yh = ca.to_dev(y_onehot)
     d_dz2 = st['d_prob']
     ca.sub_scale_(d_dz2, d_yh, 1.0 / B)
@@ -161,7 +121,6 @@ def backward(y_onehot, st, P):
     g_b1 = ca.colsum(d_da1)
     d_dgap = ca.matmul(d_da1, P['W1'], (B, 128), "nt")
 
-    # ---- 卷积栈反向：GAP⁻¹ → pool⁻¹ → relu' → conv⁻¹ ----
     d = ca.gap_backward(d_dgap, st['gs'])
 
     d = ca.maxpool_backward(d, st['k4'])
@@ -245,7 +204,6 @@ step = 0
 
 
 def adam_step(grads):
-    """一次 Adam 更新（CPU 版那 8 行，这里是 1 个 kernel 调用）"""
     global step
     step += 1
     bc1 = 1.0 - 0.9 ** step
@@ -259,7 +217,6 @@ def cross_entropy(prob, y_onehot):
 
 
 def evaluate():
-    """验证集评估（只前向，不需要反向）"""
     total_loss, ok = 0.0, 0
     for s in range(0, len(X_val), 128):
         xb, yb = X_val[s:s+128], y_val[s:s+128]
